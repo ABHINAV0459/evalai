@@ -3,9 +3,9 @@ EvalAI — FastAPI Application
 All API routes: what teachers and students can do, and the checks that keep them apart.
 """
 
-import logging
 import secrets
 from datetime import datetime, timedelta
+from typing import List
 from uuid import uuid4
 
 from fastapi import FastAPI, Depends, Header, HTTPException, status
@@ -19,20 +19,15 @@ from schemas import (
     ExamCreateResponse,
     ExamResponse,
     ExamStatusResponse,
+    QuestionResponse,
+    RubricItemCreate,
     StudentJoinRequest,
     SessionResponse,
     SubmitExamRequest,
     SubmitResponse,
     EvaluationResponse,
-    ExamResultsResponse,
-    SessionResult,
-    SubmissionDetail,
-    EvaluationDetail,
-    EvaluationBreakdownItem,
 )
-from ai_evaluator import GradingError, evaluate_answer, evaluate_batch
-
-logger = logging.getLogger(__name__)
+from ai_evaluator import AIError, draft_schemes, grade_answers
 
 # ──────────────────────────────────────────────
 # Initialize database tables
@@ -45,7 +40,7 @@ upgrade_old_database()
 # ──────────────────────────────────────────────
 app = FastAPI(
     title="EvalAI",
-    description="Government-grade AI-powered exam evaluation platform",
+    description="Exams with written answers, graded by AI with the teacher's own marking scheme",
     version="1.0.0",
 )
 
@@ -93,37 +88,67 @@ def teacher_exam(link_uuid: str, x_teacher_key: str = Header(""), db: Session = 
 # Exam Management
 # ──────────────────────────────────────────────
 
+def check_scheme(points: List[RubricItemCreate], total_marks: int) -> None:
+    """A marking scheme must add up to exactly the marks of its question."""
+    marks = sum(point.marks_allocated for point in points)
+    if marks != total_marks:
+        raise HTTPException(
+            status_code=400,
+            detail=f"The marking scheme adds up to {marks} marks, but the question is worth {total_marks}.",
+        )
+
+
+def scheme_points(question: Question) -> List[dict]:
+    """The marking scheme in the form the AI grader uses."""
+    return [{"criteria": item.criteria_description, "max_marks": item.marks_allocated} for item in question.rubric_items]
+
+
+def is_graded(db: Session, question: Question) -> bool:
+    """True once any student's answer to this question has been graded."""
+    return db.query(Evaluation).join(Submission).filter(Submission.question_id == question.id).first() is not None
+
+
+def question_response(db: Session, question: Question) -> QuestionResponse:
+    """A question as the teacher sees it."""
+    return QuestionResponse(
+        id=question.id,
+        question_text=question.question_text,
+        question_image_b64=question.question_image_b64,
+        total_marks=question.total_marks,
+        rubric_items=question.rubric_items,
+        scheme_by_ai=question.scheme_by_ai,
+        is_graded=is_graded(db, question),
+    )
+
+
+def exam_response(db: Session, exam: Exam) -> ExamResponse:
+    """A whole exam as the teacher sees it."""
+    return ExamResponse(
+        id=exam.id,
+        title=exam.title,
+        duration_minutes=exam.duration_minutes,
+        created_at=exam.created_at,
+        link_uuid=exam.link_uuid,
+        is_open=exam.is_open,
+        questions=[question_response(db, question) for question in exam.questions],
+    )
+
+
 @app.post("/exam/create", response_model=ExamCreateResponse)
 def create_exam(exam_data: ExamCreate, db: Session = Depends(get_db)):
-    """Create an exam with questions and rubric items. Generates a secure UUID link."""
-    exam = Exam(
-        title=exam_data.title,
-        duration_minutes=exam_data.duration_minutes,
-        link_uuid=str(uuid4()),
-    )
+    """Create an exam. Questions may come without a marking scheme: AI can draft it next."""
+    exam = Exam(title=exam_data.title, duration_minutes=exam_data.duration_minutes)
+    for question in exam_data.questions:
+        if question.rubric_items:
+            check_scheme(question.rubric_items, question.total_marks)
+        exam.questions.append(Question(
+            question_text=question.question_text,
+            question_image_b64=question.question_image_b64,
+            total_marks=question.total_marks,
+            rubric_items=[RubricItem(**point.model_dump()) for point in question.rubric_items],
+        ))
     db.add(exam)
-    db.flush()
-
-    for q_data in exam_data.questions:
-        question = Question(
-            exam_id=exam.id,
-            question_text=q_data.question_text or "",
-            question_image_b64=q_data.question_image_b64,
-            total_marks=q_data.total_marks,
-        )
-        db.add(question)
-        db.flush()
-
-        for r_data in q_data.rubric_items:
-            rubric = RubricItem(
-                question_id=question.id,
-                criteria_description=r_data.criteria_description,
-                marks_allocated=r_data.marks_allocated,
-            )
-            db.add(rubric)
-
     db.commit()
-    db.refresh(exam)
 
     return ExamCreateResponse(
         id=exam.id,
@@ -134,9 +159,54 @@ def create_exam(exam_data: ExamCreate, db: Session = Depends(get_db)):
     )
 
 
+@app.post("/exam/{link_uuid}/draft-schemes", response_model=ExamResponse)
+async def draft_missing_schemes(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
+    """AI writes one marking scheme for each question that has none. The teacher can edit it afterwards."""
+    missing = [question for question in exam.questions if not question.rubric_items]
+    if missing:
+        questions = [
+            {"question_text": q.question_text, "question_image": q.question_image_b64, "total_marks": q.total_marks}
+            for q in missing
+        ]
+        db.commit()  # let go of the database while the AI works. Everything is read again afterwards.
+        try:
+            drafts = await draft_schemes(questions)
+        except AIError as error:
+            raise HTTPException(status_code=502, detail=str(error))
+
+        for question, draft in zip(missing, drafts):
+            if isinstance(draft, AIError) or question.rubric_items:
+                continue  # the draft cannot be used, or the teacher wrote a scheme in the meantime
+            question.rubric_items = [RubricItem(criteria_description=point["criteria"], marks_allocated=point["marks"]) for point in draft]
+            question.scheme_by_ai = True
+        db.commit()
+        if all(isinstance(draft, AIError) for draft in drafts):
+            raise HTTPException(status_code=502, detail=str(drafts[0]))
+    return exam_response(db, exam)
+
+
+@app.put("/question/{question_id}/scheme", response_model=QuestionResponse)
+def update_scheme(question_id: int, points: List[RubricItemCreate], x_teacher_key: str = Header(""), db: Session = Depends(get_db)):
+    """The teacher writes or changes a marking scheme. It is locked after the first answer is graded."""
+    question = db.query(Question).filter(Question.id == question_id).first()
+    if not question:
+        raise HTTPException(status_code=404, detail="Question not found")
+    require_teacher(question.exam, x_teacher_key)
+    if is_graded(db, question):
+        raise HTTPException(status_code=409, detail="Answers are already graded with this marking scheme, so it cannot be changed.")
+
+    check_scheme(points, question.total_marks)
+    question.rubric_items = [RubricItem(**point.model_dump()) for point in points]
+    question.scheme_by_ai = False
+    db.commit()
+    return question_response(db, question)
+
+
 @app.post("/exam/{link_uuid}/publish", response_model=ExamStatusResponse)
 def publish_exam(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
     """Open the exam. The student link works until the teacher closes it."""
+    if any(not question.rubric_items for question in exam.questions):
+        raise HTTPException(status_code=400, detail="Every question needs a marking scheme before students can join.")
     exam.is_open = True
     db.commit()
     return exam
@@ -151,9 +221,9 @@ def close_exam(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)
 
 
 @app.get("/exam/{link_uuid}", response_model=ExamResponse)
-def get_exam(exam: Exam = Depends(teacher_exam)):
-    """Full exam details for the teacher (includes questions and rubric)."""
-    return exam
+def get_exam(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
+    """Full exam details for the teacher, with the marking schemes."""
+    return exam_response(db, exam)
 
 
 # ──────────────────────────────────────────────
@@ -261,30 +331,38 @@ def get_session(token: str, db: Session = Depends(get_db)):
 # AI Evaluation
 # ──────────────────────────────────────────────
 
-def grading_input(submission: Submission) -> dict:
-    """Everything the AI grader needs to know about one answer."""
-    question = submission.question
-    return {
-        "question_text": question.question_text,
-        "total_marks": question.total_marks,
-        "student_answer": submission.student_answer or "",
-        "question_image": question.question_image_b64,
-        "student_image": submission.answer_image_b64,
-    }
+async def grade_submissions(db: Session, submissions: List[Submission]) -> dict:
+    """
+    Grade a few answers of one student with AI and save the marks.
+    Returns the problems: submission id -> why that answer was not graded. An answer with a problem gets no marks.
+    """
+    answers = [
+        {
+            "question_text": submission.question.question_text,
+            "question_image": submission.question.question_image_b64,
+            "total_marks": submission.question.total_marks,
+            "scheme": scheme_points(submission.question),
+            "student_answer": submission.student_answer or "",
+            "student_image": submission.answer_image_b64,
+        }
+        for submission in submissions
+    ]
+    if any(not answer["scheme"] for answer in answers):
+        raise HTTPException(status_code=400, detail="A question has no marking scheme yet. Add one on the exam page first.")
 
+    db.commit()  # let go of the database while the AI works. Everything is read again afterwards.
+    results = await grade_answers(answers)
 
-def save_evaluation(db: Session, submission_id: int, result: dict) -> Evaluation:
-    """Store the marks. If the same answer was graded twice at once, the first marks stay."""
-    evaluation = db.query(Evaluation).filter(Evaluation.submission_id == submission_id).first()
-    if not evaluation:
-        evaluation = Evaluation(
-            submission_id=submission_id,
-            total_marks_awarded=result["total_score"],
-            detailed_feedback=result,
-        )
-        db.add(evaluation)
-        db.commit()
-    return evaluation
+    problems = {}
+    for submission, answer, result in zip(submissions, answers, results):
+        if isinstance(result, AIError):
+            problems[submission.id] = str(result)
+        elif scheme_points(submission.question) != answer["scheme"]:
+            problems[submission.id] = "The marking scheme was changed during grading. Please grade this answer again."
+        elif not submission.evaluation:  # if it was graded twice at once, the first marks stay
+            db.add(Evaluation(submission_id=submission.id, total_marks_awarded=result["total_score"], detailed_feedback=result))
+            db.commit()
+    return problems
 
 
 @app.post("/evaluate/{submission_id}", response_model=EvaluationResponse)
@@ -295,24 +373,21 @@ async def evaluate_submission(submission_id: int, x_teacher_key: str = Header(""
         raise HTTPException(status_code=404, detail="Submission not found")
     require_teacher(submission.session.exam, x_teacher_key)
 
-    evaluation = db.query(Evaluation).filter(Evaluation.submission_id == submission_id).first()
-    if not evaluation:
-        try:
-            result = await evaluate_answer(**grading_input(submission))
-        except GradingError as error:
-            raise HTTPException(status_code=502, detail=str(error))
-        evaluation = save_evaluation(db, submission_id, result)
+    if not submission.evaluation:
+        problems = await grade_submissions(db, [submission])
+        if problems:
+            raise HTTPException(status_code=502, detail=problems[submission_id])
 
     return EvaluationResponse(
         submission_id=submission_id,
-        total_score=evaluation.total_marks_awarded,
-        breakdown=evaluation.detailed_feedback["breakdown"],
+        total_score=submission.evaluation.total_marks_awarded,
+        breakdown=submission.evaluation.detailed_feedback["breakdown"],
     )
 
 
 @app.post("/evaluate/batch/{session_id}")
 async def evaluate_session_batch(session_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)):
-    """Grade all of one student's ungraded answers at the same time."""
+    """Grade all of one student's ungraded answers. One failed answer does not stop the others."""
     session = db.query(StudentSession).filter(StudentSession.id == session_id).first()
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -321,21 +396,8 @@ async def evaluate_session_batch(session_id: int, x_teacher_key: str = Header(""
         raise HTTPException(status_code=400, detail="Student has not submitted yet")
 
     ungraded = [submission for submission in session.submissions if not submission.evaluation]
-    results = await evaluate_batch([grading_input(submission) for submission in ungraded])
-
-    # Each answer comes back as either marks or an error, so one failure does not lose the others.
-    graded, failed = [], []
-    for submission, result in zip(ungraded, results):
-        if isinstance(result, GradingError):
-            failed.append({"submission_id": submission.id, "error": str(result)})
-        elif isinstance(result, Exception):
-            logger.error("Unexpected grading problem", exc_info=result)
-            failed.append({"submission_id": submission.id, "error": "Something went wrong while grading. Please try again."})
-        else:
-            evaluation = save_evaluation(db, submission.id, result)
-            graded.append({"submission_id": submission.id, "total_score": evaluation.total_marks_awarded})
-
-    return {"graded": graded, "failed": failed}
+    problems = await grade_submissions(db, ungraded)
+    return {"failed": [{"submission_id": submission_id, "error": error} for submission_id, error in problems.items()]}
 
 
 # ──────────────────────────────────────────────

@@ -14,15 +14,16 @@ from pydantic import BaseModel, Field
 # ──────────────────────────────────────────────
 
 class RubricItemCreate(BaseModel):
-    criteria_description: str = Field(..., min_length=1)
-    marks_allocated: int = Field(..., ge=0)
+    """One point of a marking scheme: what earns the marks, and how many."""
+    criteria_description: str = Field(..., min_length=1, max_length=2000)
+    marks_allocated: int = Field(..., ge=1)
 
 
 class QuestionCreate(BaseModel):
     question_text: str = Field(default="", min_length=0)
     question_image_b64: Optional[str] = None  # base64-encoded question paper image
-    total_marks: int = Field(..., ge=1)
-    rubric_items: List[RubricItemCreate] = Field(..., min_length=1)
+    total_marks: int = Field(..., ge=1, le=500)
+    rubric_items: List[RubricItemCreate] = []  # empty: AI will draft the marking scheme
 
 
 class ExamCreate(BaseModel):
@@ -73,6 +74,8 @@ class StudentQuestion(BaseModel):
 class QuestionResponse(StudentQuestion):
     """A question as the teacher sees it, with the marking scheme."""
     rubric_items: List[RubricItemResponse] = []
+    scheme_by_ai: bool
+    is_graded: bool  # once an answer is graded, the scheme is locked
 
 
 class ExamResponse(BaseModel):

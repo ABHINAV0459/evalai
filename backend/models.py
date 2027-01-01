@@ -40,9 +40,10 @@ class Question(Base):
     question_text = Column(Text, nullable=True)  # nullable when using image-only
     question_image_b64 = Column(Text, nullable=True)  # base64-encoded question paper image
     total_marks = Column(Integer, nullable=False)
+    scheme_by_ai = Column(Boolean, default=False, nullable=False)  # AI wrote the marking scheme and the teacher has not changed it
 
     exam = relationship("Exam", back_populates="questions")
-    rubric_items = relationship("RubricItem", back_populates="question", cascade="all, delete-orphan")
+    rubric_items = relationship("RubricItem", back_populates="question", cascade="all, delete-orphan", order_by="RubricItem.id")
     submissions = relationship("Submission", back_populates="question")
 
 

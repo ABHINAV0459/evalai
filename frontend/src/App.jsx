@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { CreateExamPage } from './pages/CreateExamPage';
+import { ExamPage } from './pages/ExamPage';
+import { TeacherPage } from './pages/TeacherPage';
 
 const API_URL = 'http://localhost:8000';
 
@@ -145,348 +148,6 @@ function ImageDropZone({ onImageSelected, icon = '📷', label, sublabel, height
       )}
       <input type="file" accept={accept} className="hidden" onChange={e => processFile(e.target.files[0])} />
     </label>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════════
-   TEACHER DASHBOARD — Create Exam (Multi-Question + Image Upload)
-   ═══════════════════════════════════════════════════════════ */
-function TeacherDashboard({ myExams, onExamCreated }) {
-  const [title, setTitle] = useState('');
-  const [duration, setDuration] = useState('');
-  const [questions, setQuestions] = useState([{ text: '', marks: '', imageB64: null, imagePreview: null }]);
-  const [inputMode, setInputMode] = useState('type'); // 'type' or 'upload'
-  const [paperImageB64, setPaperImageB64] = useState(null);
-  const [paperPreview, setPaperPreview] = useState(null);
-  const [paperMarks, setPaperMarks] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const addQuestion = () => {
-    setQuestions(prev => [...prev, { text: '', marks: '', imageB64: null, imagePreview: null }]);
-  };
-
-  const removeQuestion = (idx) => {
-    if (questions.length <= 1) return;
-    setQuestions(prev => prev.filter((_, i) => i !== idx));
-  };
-
-  const updateQuestion = (idx, field, value) => {
-    setQuestions(prev => prev.map((q, i) => i === idx ? { ...q, [field]: value } : q));
-  };
-
-  const handleQuestionImage = async (idx, file) => {
-    try {
-      const b64 = await shrinkImage(file);
-      updateQuestion(idx, 'imageB64', b64);
-      updateQuestion(idx, 'imagePreview', b64);
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-
-  const removeQuestionImage = (idx) => {
-    updateQuestion(idx, 'imageB64', null);
-    updateQuestion(idx, 'imagePreview', null);
-  };
-
-  const handlePaperUpload = async (file) => {
-    try {
-      const b64 = await shrinkImage(file);
-      setPaperImageB64(b64);
-      setPaperPreview(b64);
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-
-  const handleCreate = async () => {
-    if (!title.trim() || !duration) {
-      alert('Please fill in the exam title and duration.');
-      return;
-    }
-
-    let payload;
-
-    if (inputMode === 'upload') {
-      // Single question from uploaded paper image
-      if (!paperImageB64 || !paperMarks) {
-        alert('Please upload a question paper and set the total marks.');
-        return;
-      }
-      const rawB64 = paperImageB64.includes(',') ? paperImageB64.split(',')[1] : paperImageB64;
-      payload = {
-        title,
-        duration_minutes: Number(duration),
-        questions: [{
-          question_text: "See the attached question paper image",
-          question_image_b64: rawB64,
-          total_marks: Number(paperMarks),
-          rubric_items: [{ criteria_description: "AI Auto-Generated Rubric", marks_allocated: Number(paperMarks) }]
-        }]
-      };
-    } else {
-      // Multi-question typed mode
-      const validQs = questions.filter(q => (q.text.trim() || q.imageB64) && q.marks);
-      if (validQs.length === 0) {
-        alert('Please add at least one question with marks.');
-        return;
-      }
-      payload = {
-        title,
-        duration_minutes: Number(duration),
-        questions: validQs.map(q => {
-          const rawB64 = q.imageB64 ? (q.imageB64.includes(',') ? q.imageB64.split(',')[1] : q.imageB64) : null;
-          return {
-            question_text: q.text || "See attached image",
-            question_image_b64: rawB64,
-            total_marks: Number(q.marks),
-            rubric_items: [{ criteria_description: "AI Auto-Generated Rubric", marks_allocated: Number(q.marks) }]
-          };
-        })
-      };
-    }
-
-    setLoading(true);
-    try {
-      const data = await callApi('/exam/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      onExamCreated(data);
-    } catch (err) {
-      alert('Error creating exam: ' + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="min-h-screen bg-slate-50 py-12 px-6 text-left">
-      {myExams.length > 0 && (
-        <div className="max-w-3xl mx-auto mb-6 bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-          <h2 className="font-bold text-slate-800">Your exams</h2>
-          <p className="mb-2 text-sm text-slate-500">Saved in this browser only.</p>
-          <ul className="divide-y divide-slate-100">
-            {myExams.map(exam => (
-              <li key={exam.link_uuid} className="flex items-center justify-between gap-4 py-2 text-sm font-semibold">
-                <span className="truncate text-slate-700">{exam.title}</span>
-                <span className="flex shrink-0 gap-4 text-blue-600">
-                  <a href={`#/teacher/${exam.link_uuid}`} className="hover:text-blue-800">Student link</a>
-                  <a href={`#/teacher/${exam.link_uuid}/results`} className="hover:text-blue-800">Results</a>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <div className="max-w-3xl mx-auto bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="bg-slate-900 px-6 py-4">
-          <h1 className="text-xl font-bold text-white">Create New Examination</h1>
-          <p className="text-slate-400 text-sm">Zero-Shot Mode: AI will invent the grading rubric based on your question.</p>
-        </div>
-        <div className="p-6 space-y-6">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">Exam Title</label>
-              <input type="text" value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Biology Final Exam" className="w-full border border-slate-300 rounded-lg p-2.5" />
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">Duration (mins)</label>
-              <input type="number" value={duration} onChange={e => setDuration(e.target.value === '' ? '' : Number(e.target.value))} placeholder="e.g. 15" className="w-full border border-slate-300 rounded-lg p-2.5" />
-            </div>
-          </div>
-
-          {/* Input Mode Toggle */}
-          <div className="flex items-center gap-2 bg-slate-100 rounded-lg p-1">
-            <button
-              onClick={() => setInputMode('type')}
-              className={`flex-1 py-2 px-4 rounded-md text-sm font-semibold transition-all ${
-                inputMode === 'type' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              ✍️ Type Questions
-            </button>
-            <button
-              onClick={() => setInputMode('upload')}
-              className={`flex-1 py-2 px-4 rounded-md text-sm font-semibold transition-all ${
-                inputMode === 'upload' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              📷 Upload Question Paper
-            </button>
-          </div>
-
-          {inputMode === 'type' ? (
-            /* ── TYPE MODE: Multi-Question ── */
-            <div className="space-y-4">
-              {questions.map((q, idx) => (
-                <div key={idx} className="border border-slate-200 rounded-lg p-5 bg-slate-50 relative">
-                  <div className="flex items-center justify-between mb-4">
-                    <h3 className="font-bold text-slate-800">Question {idx + 1}</h3>
-                    {questions.length > 1 && (
-                      <button onClick={() => removeQuestion(idx)} className="text-red-400 hover:text-red-600 text-sm font-bold px-2 py-1 rounded hover:bg-red-50 transition-colors" title="Remove question">
-                        ✕ Remove
-                      </button>
-                    )}
-                  </div>
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Question Text</label>
-                      <textarea value={q.text} onChange={e => updateQuestion(idx, 'text', e.target.value)} placeholder="Enter your question here..." className="w-full border border-slate-300 rounded-lg p-3 h-24" />
-                    </div>
-
-                    {/* Optional image for this question */}
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-600 mb-1">Attach Image (optional)</label>
-                      {q.imagePreview ? (
-                        <div className="relative inline-block">
-                          <img src={q.imagePreview} alt="Question" className="max-h-32 rounded-lg border border-slate-200" />
-                          <button onClick={() => removeQuestionImage(idx)} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 text-xs font-bold hover:bg-red-600 transition-colors">✕</button>
-                        </div>
-                      ) : (
-                        <ImageDropZone
-                          onImageSelected={(file) => handleQuestionImage(idx, file)}
-                          icon="📎"
-                          label="Attach question image"
-                          sublabel="JPG, PNG supported"
-                          height="h-20"
-                        />
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Marks</label>
-                      <input type="number" value={q.marks} onChange={e => updateQuestion(idx, 'marks', e.target.value === '' ? '' : Number(e.target.value))} placeholder="e.g. 10" className="w-32 border border-slate-300 rounded-lg p-2.5" />
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-              {/* Add Question Button */}
-              <button
-                onClick={addQuestion}
-                className="w-full py-3 border-2 border-dashed border-slate-300 rounded-lg text-slate-500 font-semibold hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50/50 transition-all flex items-center justify-center gap-2"
-              >
-                <span className="text-xl">+</span> Add Question
-              </button>
-            </div>
-          ) : (
-            /* ── UPLOAD MODE: Question Paper Image ── */
-            <div className="border border-slate-200 rounded-lg p-5 bg-slate-50">
-              <h3 className="font-bold text-slate-800 mb-4">Upload Question Paper</h3>
-              <div className="space-y-4">
-                {paperPreview ? (
-                  <div className="relative">
-                    <img src={paperPreview} alt="Question paper" className="w-full max-h-80 object-contain rounded-lg border border-slate-200 bg-white" />
-                    <button
-                      onClick={() => { setPaperImageB64(null); setPaperPreview(null); }}
-                      className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-8 h-8 text-sm font-bold hover:bg-red-600 transition-colors shadow-lg"
-                    >✕</button>
-                  </div>
-                ) : (
-                  <ImageDropZone
-                    onImageSelected={(file) => handlePaperUpload(file)}
-                    icon="📷"
-                    label="Upload question paper image"
-                    sublabel="JPG, PNG supported"
-                  />
-                )}
-
-                <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1">Total Marks for this Paper</label>
-                  <input type="number" value={paperMarks} onChange={e => setPaperMarks(e.target.value === '' ? '' : Number(e.target.value))} placeholder="e.g. 50" className="w-32 border border-slate-300 rounded-lg p-2.5" />
-                </div>
-              </div>
-            </div>
-          )}
-
-          <button onClick={handleCreate} disabled={loading} className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors disabled:opacity-50">
-            {loading ? 'Creating...' : 'Create Examination & Auto-Generate Rubric'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════════
-   EXAM PUBLISHED — Share Link
-   ═══════════════════════════════════════════════════════════ */
-function ExamPublished({ exam }) {
-  const [isOpen, setIsOpen] = useState(null); // null until the server has told us
-  const [loadError, setLoadError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [copied, setCopied] = useState(false);
-  
-  const studentLink = `${window.location.origin}#/exam/${exam.link_uuid}/join`;
-
-  // After a refresh, ask the server whether this exam is open to students.
-  useEffect(() => {
-    callApi(`/exam/${exam.link_uuid}`, { headers: { 'X-Teacher-Key': exam.teacher_key } })
-      .then(data => setIsOpen(data.is_open))
-      .catch(err => setLoadError(err.message));
-  }, [exam.link_uuid, exam.teacher_key]);
-
-  const changeStatus = async (action) => { // 'publish' or 'close'
-    setSaving(true);
-    try {
-      const data = await callApi(`/exam/${exam.link_uuid}/${action}`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
-      setIsOpen(data.is_open);
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const copyLink = () => {
-    navigator.clipboard.writeText(studentLink);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <div className="min-h-screen bg-slate-50 py-12 px-6 flex items-center justify-center">
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-8 max-w-lg w-full text-center">
-        <h2 className="text-2xl font-bold text-slate-800 mb-2">{exam.title}</h2>
-        <p className="text-slate-500 mb-6">
-          {isOpen === true && 'This exam is open. Send this link to your students. It works until you close the exam.'}
-          {isOpen === false && 'Students cannot join right now. Publish the exam to let them in.'}
-        </p>
-
-        <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 mb-6 flex items-center justify-between">
-          <span className="text-sm font-mono text-slate-600 truncate mr-4">{studentLink}</span>
-          <button onClick={copyLink} className="text-xs font-bold bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-1.5 rounded transition-colors">
-            {copied ? 'Copied!' : 'Copy'}
-          </button>
-        </div>
-
-        {loadError ? (
-          <p className="text-sm text-red-700">{loadError}</p>
-        ) : isOpen === null ? (
-          <p className="text-sm text-slate-500">Loading...</p>
-        ) : isOpen ? (
-          <>
-            <a href={`#/teacher/${exam.link_uuid}/results`} className="block w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors">
-              Open Live Results Dashboard
-            </a>
-            <button onClick={() => changeStatus('close')} disabled={saving} className="mt-3 w-full py-3 border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold rounded-lg transition-colors">
-              {saving ? 'Closing...' : 'Close Exam to New Students'}
-            </button>
-            <p className="mt-2 text-xs text-slate-500">Students who already joined can still finish.</p>
-          </>
-        ) : (
-          <button onClick={() => changeStatus('publish')} disabled={saving} className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition-colors">
-            {saving ? 'Publishing...' : 'Publish Examination'}
-          </button>
-        )}
-        <div className="mt-4 flex justify-center gap-6 text-sm font-semibold text-blue-600">
-          {!isOpen && <a href={`#/teacher/${exam.link_uuid}/results`} className="hover:text-blue-800">Results</a>}
-          <a href="#/teacher" className="hover:text-blue-800">All exams</a>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -992,14 +653,16 @@ function readRoute() {
   const address = window.location.hash.slice(1);
   const student = address.match(/^\/exam\/([^/]+)\/join$/);
   if (student) return { page: 'student', examUuid: student[1] };
+  if (address === '/teacher/new') return { page: 'create' };
   const teacher = address.match(/^\/teacher\/([^/]+)(\/results)?$/);
-  if (teacher) return { page: teacher[2] ? 'results' : 'share', examUuid: teacher[1] };
-  return { page: 'create' };
+  if (teacher) return { page: teacher[2] ? 'results' : 'exam', examUuid: teacher[1] };
+  return { page: 'teacher' };
 }
 
 export default function App() {
   const [route, setRoute] = useState(readRoute);
   const [myExams, setMyExams] = useState(() => loadSaved('evalai_my_exams', []));
+  const [draftErrors, setDraftErrors] = useState({}); // exam link id -> why AI could not draft its marking scheme
 
   useEffect(() => {
     const handleAddressChange = () => setRoute(readRoute());
@@ -1007,17 +670,19 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleAddressChange);
   }, []);
 
-  const handleExamCreated = ({ title, link_uuid, teacher_key }) => {
+  const handleExamCreated = ({ title, link_uuid, teacher_key }, draftError) => {
     const exams = [{ title, link_uuid, teacher_key }, ...loadSaved('evalai_my_exams', [])];
     if (!saveInBrowser('evalai_my_exams', exams)) {
       alert('This browser could not save your exam. Keep this page open, or you will lose access to the results.');
     }
     setMyExams(exams);
+    setDraftErrors(all => ({ ...all, [link_uuid]: draftError }));
     window.location.hash = `/teacher/${link_uuid}`;
   };
 
   if (route.page === 'student') return <StudentPage key={route.examUuid} examUuid={route.examUuid} />;
-  if (route.page === 'create') return <TeacherDashboard myExams={myExams} onExamCreated={handleExamCreated} />;
+  if (route.page === 'teacher') return <TeacherPage exams={myExams} />;
+  if (route.page === 'create') return <CreateExamPage onCreated={handleExamCreated} />;
 
   const exam = myExams.find(e => e.link_uuid === route.examUuid);
   if (!exam) {
@@ -1029,5 +694,5 @@ export default function App() {
     );
   }
   if (route.page === 'results') return <TeacherResults key={exam.link_uuid} exam={exam} />;
-  return <ExamPublished key={exam.link_uuid} exam={exam} />;
+  return <ExamPage key={exam.link_uuid} exam={exam} draftError={draftErrors[exam.link_uuid]} />;
 }

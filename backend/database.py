@@ -10,6 +10,12 @@ from sqlalchemy.orm import sessionmaker, declarative_base
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///./evalai.db"
 
+# Columns added after the first version. Older evalai.db files get them when the app starts.
+NEW_COLUMNS = {
+    "exams": {"teacher_key": "VARCHAR(64)", "is_open": "BOOLEAN NOT NULL DEFAULT 0"},
+    "questions": {"scheme_by_ai": "BOOLEAN NOT NULL DEFAULT 0"},
+}
+
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args={"check_same_thread": False},  # Required for SQLite
@@ -22,12 +28,12 @@ Base = declarative_base()
 
 def upgrade_old_database():
     """Add columns that older evalai.db files do not have yet, so old exams keep working."""
-    columns = {column["name"] for column in inspect(engine).get_columns("exams")}
     with engine.begin() as connection:
-        if "teacher_key" not in columns:
-            connection.execute(text("ALTER TABLE exams ADD COLUMN teacher_key VARCHAR(64)"))
-        if "is_open" not in columns:
-            connection.execute(text("ALTER TABLE exams ADD COLUMN is_open BOOLEAN NOT NULL DEFAULT 0"))
+        for table, columns in NEW_COLUMNS.items():
+            existing = {column["name"] for column in inspect(connection).get_columns(table)}
+            for name, kind in columns.items():
+                if name not in existing:
+                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {kind}"))
         for exam_id in connection.execute(text("SELECT id FROM exams WHERE teacher_key IS NULL")).scalars().all():
             connection.execute(
                 text("UPDATE exams SET teacher_key = :key WHERE id = :id"),
