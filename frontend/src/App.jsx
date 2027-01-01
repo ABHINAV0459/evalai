@@ -2,6 +2,24 @@ import React, { useState, useEffect, useCallback } from 'react';
 
 const API_URL = 'http://localhost:8000';
 
+/* Call the backend. If anything goes wrong, throw an error whose message can be shown to the user. */
+async function callApi(path, options) {
+  let res;
+  try {
+    res = await fetch(API_URL + path, options);
+  } catch {
+    throw new Error('Could not reach the EvalAI server. Check your connection and try again.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const reason = Array.isArray(data.detail) ? data.detail[0].msg : data.detail;
+    const error = new Error(reason || 'Something went wrong. Please try again.');
+    error.status = res.status;
+    throw error;
+  }
+  return data;
+}
+
 /* ═══════════════════════════════════════════════════════════
    Reusable Image Drop Zone — Drag & Drop, Paste, Click
    ═══════════════════════════════════════════════════════════ */
@@ -389,12 +407,11 @@ function TeacherResults({ exam, onBack }) {
   const [gradingId, setGradingId] = useState(null);
   const [expandedStudentId, setExpandedStudentId] = useState(null);
   const [loadError, setLoadError] = useState('');
+  const [gradingErrors, setGradingErrors] = useState({}); // submission id -> why it was not graded
 
   const fetchResults = useCallback(async () => {
     try {
-      const res = await fetch(`${API_URL}/exam/${exam.link_uuid}/results`, { headers: { 'X-Teacher-Key': exam.teacher_key } });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail);
+      const data = await callApi(`/exam/${exam.link_uuid}/results`, { headers: { 'X-Teacher-Key': exam.teacher_key } });
       setResults(data.results);
       setLoadError('');
     } catch (err) {
@@ -413,37 +430,31 @@ function TeacherResults({ exam, onBack }) {
 
   const handleEvaluate = async (submissionId) => {
     setGradingId(submissionId);
+    let problem = null;
     try {
-      const res = await fetch(`${API_URL}/evaluate/${submissionId}`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.detail || 'Evaluation failed');
-      }
+      await callApi(`/evaluate/${submissionId}`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
       await fetchResults();
     } catch (err) {
-      alert("AI Error: " + err.message);
-    } finally {
-      setGradingId(null);
+      problem = err.message;
     }
+    setGradingErrors(prev => ({ ...prev, [submissionId]: problem }));
+    setGradingId(null);
   };
 
   const handleEvaluateAll = async (student) => {
-    const ungradedCount = student.submissions.filter(sub => !sub.evaluation).length;
-    if (ungradedCount === 0) return;
-    
+    const ungraded = student.submissions.filter(sub => !sub.evaluation);
     setGradingId('batch-' + student.session_id);
+    let problems;
     try {
-      const res = await fetch(`${API_URL}/evaluate/batch/${student.session_id}`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.detail || 'Batch evaluation failed');
-      }
+      const data = await callApi(`/evaluate/batch/${student.session_id}`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
+      problems = Object.fromEntries(data.failed.map(item => [item.submission_id, item.error]));
       await fetchResults();
     } catch (err) {
-      alert("AI Error: " + err.message);
-    } finally {
-      setGradingId(null);
+      // The whole request failed, so none of these answers were graded.
+      problems = Object.fromEntries(ungraded.map(sub => [sub.id, err.message]));
     }
+    setGradingErrors(problems);
+    setGradingId(null);
   };
 
   return (
@@ -487,6 +498,7 @@ function TeacherResults({ exam, onBack }) {
                   const totalPossible = student.submissions.reduce((sum, sub) => sum + (sub.total_marks || 0), 0);
                   const allGraded = student.submissions.length > 0 && student.submissions.every(sub => sub.evaluation);
                   const score = allGraded ? `${totalAwarded} / ${totalPossible}` : '--';
+                  const failedCount = student.submissions.filter(sub => !sub.evaluation && gradingErrors[sub.id]).length;
                   
                   return (
                     <React.Fragment key={student.session_id}>
@@ -521,6 +533,11 @@ function TeacherResults({ exam, onBack }) {
                                 >
                                   {gradingId !== null ? 'AI is Grading...' : `Evaluate All ${student.submissions.filter(s => !s.evaluation).length} Answers via Zero-Shot AI`}
                                 </button>
+                                {failedCount > 0 && gradingId === null && (
+                                  <p className="mt-3 text-sm font-semibold text-red-700">
+                                    {failedCount} of {student.submissions.length} answers could not be graded. The reason is shown next to each one.
+                                  </p>
+                                )}
                               </div>
                             )}
 
@@ -574,7 +591,12 @@ function TeacherResults({ exam, onBack }) {
                                       </div>
                                     ) : (
                                       <div className="text-center py-8">
-                                        <button onClick={() => handleEvaluate(sub.id)} disabled={gradingId === sub.id || !student.is_completed}
+                                        {gradingErrors[sub.id] && gradingId === null && (
+                                          <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-left text-sm text-red-700">
+                                            <strong>Not graded.</strong> {gradingErrors[sub.id]}
+                                          </p>
+                                        )}
+                                        <button onClick={() => handleEvaluate(sub.id)} disabled={gradingId !== null || !student.is_completed}
                                           className="px-5 py-2.5 bg-blue-700 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
                                           {gradingId === sub.id ? 'AI is inventing Rubric & Grading...' : !student.is_completed ? 'Wait for Student to Submit' : 'Evaluate via Zero-Shot AI'}
                                         </button>
