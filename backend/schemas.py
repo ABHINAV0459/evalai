@@ -83,6 +83,7 @@ class ExamCreateResponse(BaseModel):
     id: int
     title: str
     link_uuid: str
+    teacher_key: str  # sent only once, to the browser that created the exam
     message: str
 
 

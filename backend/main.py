@@ -3,14 +3,15 @@ EvalAI — FastAPI Application
 All API routes with security logic for link expiry and auto-submit.
 """
 
+import secrets
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
-from database import engine, get_db, Base
+from database import engine, get_db, upgrade_old_database, Base
 from models import Exam, Question, RubricItem, StudentSession, Submission, Evaluation
 from schemas import (
     ExamCreate,
@@ -36,6 +37,7 @@ from ai_evaluator import evaluate_answer, evaluate_batch_async
 # Initialize database tables
 # ──────────────────────────────────────────────
 Base.metadata.create_all(bind=engine)
+upgrade_old_database()
 
 # ──────────────────────────────────────────────
 # FastAPI app
@@ -62,6 +64,28 @@ app.add_middleware(
 @app.get("/")
 def root():
     return {"message": "EvalAI API is running", "version": "1.0.0"}
+
+
+# ──────────────────────────────────────────────
+# Teacher check
+# ──────────────────────────────────────────────
+
+def require_teacher(exam: Exam, key: str) -> None:
+    """Stop anyone who does not have this exam's teacher key."""
+    if not exam.teacher_key or not secrets.compare_digest(key.encode(), exam.teacher_key.encode()):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the teacher who created this exam can do this.",
+        )
+
+
+def teacher_exam(link_uuid: str, x_teacher_key: str = Header(""), db: Session = Depends(get_db)) -> Exam:
+    """Find the exam, and make sure the person asking is its teacher."""
+    exam = db.query(Exam).filter(Exam.link_uuid == link_uuid).first()
+    if not exam:
+        raise HTTPException(status_code=404, detail="Exam not found")
+    require_teacher(exam, x_teacher_key)
+    return exam
 
 
 # ──────────────────────────────────────────────
@@ -104,17 +128,14 @@ def create_exam(exam_data: ExamCreate, db: Session = Depends(get_db)):
         id=exam.id,
         title=exam.title,
         link_uuid=exam.link_uuid,
+        teacher_key=exam.teacher_key,
         message="Exam created successfully",
     )
 
 
 @app.post("/exam/{link_uuid}/publish", response_model=PublishResponse)
-def publish_exam(link_uuid: str, db: Session = Depends(get_db)):
+def publish_exam(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
     """Publish exam — sets link_expires_at to exactly 15 minutes from now."""
-    exam = db.query(Exam).filter(Exam.link_uuid == link_uuid).first()
-    if not exam:
-        raise HTTPException(status_code=404, detail="Exam not found")
-
     exam.link_expires_at = datetime.utcnow() + timedelta(minutes=15)
     db.commit()
     db.refresh(exam)
@@ -126,11 +147,8 @@ def publish_exam(link_uuid: str, db: Session = Depends(get_db)):
 
 
 @app.get("/exam/{link_uuid}", response_model=ExamResponse)
-def get_exam(link_uuid: str, db: Session = Depends(get_db)):
-    """Get full exam details by UUID (includes questions and rubric)."""
-    exam = db.query(Exam).filter(Exam.link_uuid == link_uuid).first()
-    if not exam:
-        raise HTTPException(status_code=404, detail="Exam not found")
+def get_exam(exam: Exam = Depends(teacher_exam)):
+    """Full exam details for the teacher (includes questions and rubric)."""
     return exam
 
 
@@ -293,12 +311,13 @@ def get_session(token: str, db: Session = Depends(get_db)):
 # ──────────────────────────────────────────────
 
 @app.post("/evaluate/{submission_id}", response_model=EvaluationResponse)
-def evaluate_submission(submission_id: int, db: Session = Depends(get_db)):
+def evaluate_submission(submission_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)):
     """Trigger AI evaluation for a specific submission and cache it."""
     submission = db.query(Submission).filter(Submission.id == submission_id).first()
     if not submission:
         raise HTTPException(status_code=404, detail="Submission not found")
-    
+    require_teacher(submission.session.exam, x_teacher_key)
+
     existing = db.query(Evaluation).filter(Evaluation.submission_id == submission_id).first()
     if existing:
         return EvaluationResponse(
@@ -340,11 +359,12 @@ def evaluate_submission(submission_id: int, db: Session = Depends(get_db)):
 
 
 @app.post("/evaluate/batch/{session_id}")
-async def evaluate_session_batch(session_id: int, db: Session = Depends(get_db)):
+async def evaluate_session_batch(session_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)):
     """Evaluate ALL un-graded submissions for a session concurrently for speed."""
     session = db.query(StudentSession).filter(StudentSession.id == session_id).first()
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    require_teacher(session.exam, x_teacher_key)
     if not session.is_completed:
         raise HTTPException(status_code=400, detail="Student has not submitted yet")
 
@@ -398,12 +418,8 @@ async def evaluate_session_batch(session_id: int, db: Session = Depends(get_db))
 # ──────────────────────────────────────────────
 
 @app.get("/exam/{link_uuid}/results")
-def get_exam_results(link_uuid: str, db: Session = Depends(get_db)):
-    """Fetch all student sessions using direct, bulletproof DB queries."""
-    exam = db.query(Exam).filter(Exam.link_uuid == link_uuid).first()
-    if not exam:
-        raise HTTPException(status_code=404, detail="Exam not found")
-    
+def get_exam_results(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
+    """Every student's answers and marks. Teacher only."""
     # 1. DIRECT QUERY: Fetch sessions manually instead of using exam.sessions
     sessions = db.query(StudentSession).filter(StudentSession.exam_id == exam.id).all()
     

@@ -337,7 +337,7 @@ function ExamPublished({ exam, onBack, onViewResults }) {
   const handlePublish = async () => {
     setPublishing(true);
     try {
-      const res = await fetch(`${API_URL}/exam/${exam.link_uuid}/publish`, { method: 'POST' });
+      const res = await fetch(`${API_URL}/exam/${exam.link_uuid}/publish`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
       if (!res.ok) throw new Error('Failed to publish');
       setPublished(true);
     } catch (err) {
@@ -388,20 +388,21 @@ function TeacherResults({ exam, onBack }) {
   const [loading, setLoading] = useState(true);
   const [gradingId, setGradingId] = useState(null);
   const [expandedStudentId, setExpandedStudentId] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   const fetchResults = useCallback(async () => {
     try {
-      const res = await fetch(`${API_URL}/exam/${exam.link_uuid}/results`);
-      if (res.ok) {
-        const data = await res.json();
-        setResults(data.results || []);
-      }
+      const res = await fetch(`${API_URL}/exam/${exam.link_uuid}/results`, { headers: { 'X-Teacher-Key': exam.teacher_key } });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail);
+      setResults(data.results);
+      setLoadError('');
     } catch (err) {
-      console.error(err);
+      setLoadError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [exam.link_uuid]);
+  }, [exam.link_uuid, exam.teacher_key]);
 
   useEffect(() => {
     fetchResults();
@@ -413,7 +414,7 @@ function TeacherResults({ exam, onBack }) {
   const handleEvaluate = async (submissionId) => {
     setGradingId(submissionId);
     try {
-      const res = await fetch(`${API_URL}/evaluate/${submissionId}`, { method: 'POST' });
+      const res = await fetch(`${API_URL}/evaluate/${submissionId}`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.detail || 'Evaluation failed');
@@ -432,7 +433,7 @@ function TeacherResults({ exam, onBack }) {
     
     setGradingId('batch-' + student.session_id);
     try {
-      const res = await fetch(`${API_URL}/evaluate/batch/${student.session_id}`, { method: 'POST' });
+      const res = await fetch(`${API_URL}/evaluate/batch/${student.session_id}`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.detail || 'Batch evaluation failed');
@@ -456,9 +457,12 @@ function TeacherResults({ exam, onBack }) {
       </header>
       
       <main className="max-w-6xl mx-auto px-6 py-8">
+        {loadError && (
+          <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">Could not load the latest results: {loadError}</p>
+        )}
         {loading ? (
           <p className="text-center text-slate-500">Loading student data...</p>
-        ) : results.length === 0 ? (
+        ) : results.length === 0 ? !loadError && (
           <div className="bg-white rounded-xl border border-slate-200 p-12 text-center shadow-sm">
             <h3 className="text-lg font-semibold text-slate-800 mb-1">No Student Submissions</h3>
             <p className="text-slate-500 text-sm">Students will appear here magically when they join and submit.</p>

@@ -3,6 +3,7 @@ EvalAI — SQLAlchemy ORM Models
 Six tables: Exam, Question, RubricItem, StudentSession, Submission, Evaluation
 """
 
+import secrets
 from datetime import datetime
 from uuid import uuid4
 
@@ -23,6 +24,8 @@ class Exam(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     link_uuid = Column(String(36), unique=True, nullable=False, default=lambda: str(uuid4()))
     link_expires_at = Column(DateTime, nullable=True)
+    # Secret that proves "I am the teacher of this exam". Never send it to students.
+    teacher_key = Column(String(64), nullable=False, default=lambda: secrets.token_urlsafe(32))
 
     questions = relationship("Question", back_populates="exam", cascade="all, delete-orphan")
     sessions = relationship("StudentSession", back_populates="exam", cascade="all, delete-orphan")
