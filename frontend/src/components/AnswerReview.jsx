@@ -59,7 +59,7 @@ export function AnswerReview({ number, question, answer, teacherKey, problem, di
 
         {answer.review_reason && answer.teacher_marks === null && (
           <Notice tone="warning">
-            <strong>Needs teacher review.</strong> {answer.review_reason} Check the photo, then correct the text or set the mark yourself.
+            <strong>Needs teacher review.</strong> {answer.review_reason} {answer.has_photo ? 'Check the photo, then correct the text or set the mark yourself.' : 'You set the final mark.'}
             {answer.ai_marks !== null && (
               <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                 AI suggests {answer.ai_marks} of {question.total_marks}. This does not count yet.

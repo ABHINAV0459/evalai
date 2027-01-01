@@ -1,6 +1,10 @@
 import { newPoint, schemeMarks } from '../lib/scheme';
 import { Button, inputClass } from './ui';
 
+const NO_ARROWS = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none'; // in a small box, the arrows cover the text
+// Room for two lines on a very small screen, and in browsers that cannot make a text box grow with its text
+const TWO_LINES = 'max-[360px]:min-h-18 not-supports-[field-sizing:content]:min-h-18';
+
 /* The marking scheme box: a list of points, each with its marks. */
 export function SchemeEditor({ points, totalMarks, onChange, locked = false }) {
   const change = (key, part) => onChange(points.map((point) => (point.key === key ? { ...point, ...part } : point)));
@@ -18,7 +22,7 @@ export function SchemeEditor({ points, totalMarks, onChange, locked = false }) {
               onChange={(e) => change(point.key, { text: e.target.value })}
               aria-label={`Point ${index + 1}: what earns marks`}
               placeholder="What earns marks"
-              className={`${inputClass} min-h-0 resize-none`}
+              className={`${inputClass} min-h-0 resize-none ${TWO_LINES}`}
             />
             <input
               type="number"
@@ -29,7 +33,7 @@ export function SchemeEditor({ points, totalMarks, onChange, locked = false }) {
               onChange={(e) => change(point.key, { marks: e.target.value })}
               aria-label={`Point ${index + 1}: marks`}
               placeholder="Marks"
-              className={inputClass}
+              className={`${inputClass} ${NO_ARROWS}`}
             />
             {!locked && (
               <button

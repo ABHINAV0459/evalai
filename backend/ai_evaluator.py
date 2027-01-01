@@ -16,6 +16,7 @@ from typing import Any, Dict, List
 import httpx
 from dotenv import load_dotenv
 
+from clean_text import clean_text
 from tricks import has_trick
 
 logger = logging.getLogger(__name__)
@@ -236,7 +237,7 @@ def _read_reply(reply: Dict[str, Any]) -> Dict[str, Any]:
     answer = json.loads("".join(part.get("text", "") for part in candidates[0]["content"]["parts"]))
     if not isinstance(answer, dict):
         raise ValueError("The reply is not a JSON object")
-    return answer
+    return clean_text(answer)
 
 
 def _is_whole(number: Any) -> bool:

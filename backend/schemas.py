@@ -4,9 +4,11 @@ Strict validation for all API endpoints.
 """
 
 from datetime import datetime
-from typing import List, Optional
+from typing import Annotated, Any, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, model_validator
+
+from clean_text import clean_text, is_blank
 
 # The website never sends more than this. These limits stop somebody from filling the free database or using up the AI.
 MAX_TEXT = 20_000  # characters, about 8 full pages
@@ -14,40 +16,66 @@ MAX_PHOTO = 1_000_000  # characters of photo data, about 750 KB
 MAX_QUESTIONS = 50
 
 
+def _not_blank(text: str) -> str:
+    if is_blank(text):
+        raise ValueError("This cannot be empty.")
+    return text.strip()
+
+
+VisibleText = Annotated[str, AfterValidator(_not_blank)]
+# base64-encoded. An empty photo is no photo.
+Photo = Annotated[Optional[str], Field(max_length=MAX_PHOTO), AfterValidator(lambda photo: (photo or "").strip() or None)]
+
+
+class FromVisitor(BaseModel):
+    """Everything a visitor sends. Characters that cannot be saved are taken out before anything else happens."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def clean(cls, data: Any) -> Any:
+        return clean_text(data)
+
+
 # ──────────────────────────────────────────────
 # Request Schemas
 # ──────────────────────────────────────────────
 
-class RubricItemCreate(BaseModel):
+class RubricItemCreate(FromVisitor):
     """One point of a marking scheme: what earns the marks, and how many."""
-    criteria_description: str = Field(..., min_length=1, max_length=2000)
+    criteria_description: VisibleText = Field(..., max_length=2000)
     marks_allocated: int = Field(..., ge=1)
 
 
 class QuestionCreate(BaseModel):
     question_text: str = Field(default="", max_length=MAX_TEXT)
-    question_image_b64: Optional[str] = Field(default=None, max_length=MAX_PHOTO)  # base64-encoded question paper image
+    question_image_b64: Photo = None  # a diagram, or a photo of a question paper
     total_marks: int = Field(..., ge=1, le=500)
     rubric_items: List[RubricItemCreate] = []  # empty: AI will draft the marking scheme
 
+    @model_validator(mode="after")
+    def has_text_or_photo(self) -> "QuestionCreate":
+        if is_blank(self.question_text) and not self.question_image_b64:
+            raise ValueError("A question needs some text or a photo.")
+        return self
 
-class ExamCreate(BaseModel):
-    title: str = Field(..., min_length=1, max_length=255)
+
+class ExamCreate(FromVisitor):
+    title: VisibleText = Field(..., max_length=255)
     duration_minutes: int = Field(default=120, ge=1, le=480)
     questions: List[QuestionCreate] = Field(..., min_length=1, max_length=MAX_QUESTIONS)
 
 
-class StudentJoinRequest(BaseModel):
-    student_name: str = Field(..., min_length=1, max_length=255)
+class StudentJoinRequest(FromVisitor):
+    student_name: VisibleText = Field(..., max_length=255)
 
 
 class AnswerCreate(BaseModel):
     question_id: int
     student_answer: str = Field(default="", max_length=MAX_TEXT)
-    answer_image_b64: Optional[str] = Field(default=None, max_length=MAX_PHOTO)  # base64-encoded handwritten answer photo
+    answer_image_b64: Photo = None  # a photo of a handwritten answer
 
 
-class SubmitExamRequest(BaseModel):
+class SubmitExamRequest(FromVisitor):
     session_token: str
     answers: List[AnswerCreate]
 
@@ -142,7 +170,7 @@ class MarksUpdate(BaseModel):
     marks: Optional[int] = Field(..., ge=0)  # None: use the AI's mark again
 
 
-class TextUpdate(BaseModel):
+class TextUpdate(FromVisitor):
     text: str = Field(..., max_length=MAX_TEXT)
 
 

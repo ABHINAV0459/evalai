@@ -39,7 +39,7 @@ const BADGE_TONES = {
   error: 'border-red-ink/25 bg-red-soft text-red-ink',
 };
 export function Badge({ tone = 'plain', children }) {
-  return <span className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-sm font-semibold ${BADGE_TONES[tone]}`}>{children}</span>;
+  return <span className={`inline-block rounded border px-2 py-0.5 text-sm font-semibold ${BADGE_TONES[tone]}`}>{children}</span>;
 }
 
 const MAX_TEXT = 20_000; // characters in one text box, about 8 full pages. The server has the same limit.

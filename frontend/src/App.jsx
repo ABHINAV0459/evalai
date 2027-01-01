@@ -9,9 +9,10 @@ import { ResultsPage } from './pages/ResultsPage';
 import { StudentPage } from './pages/StudentPage';
 import { TeacherPage } from './pages/TeacherPage';
 
-/* The page address decides what to show, so a refresh stays on the same page. */
+/* The page address decides what to show, so a refresh stays on the same page.
+   A link copied from a message can have a "." or "/" stuck to its end, or "%E2%80%A6", which is "…". It is left out. */
 function readAddress() {
-  const address = window.location.hash.slice(1);
+  const address = window.location.hash.slice(1).replace(/(\W|%[\dA-F]{2})+$/i, '');
   const student = address.match(/^\/exam\/([^/]+)\/join$/);
   if (student) return { page: 'student', examUuid: student[1] };
   if (address === '/teacher/new') return { page: 'create' };
