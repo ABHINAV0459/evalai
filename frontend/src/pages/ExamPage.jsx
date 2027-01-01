@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Page } from '../components/Page';
 import { QuestionText } from '../components/QuestionText';
 import { SchemeEditor } from '../components/SchemeEditor';
+import { SpellingSwitch } from '../components/SpellingSwitch';
 import { Badge, Button, ButtonLink, Loading, Notice, Sheet } from '../components/ui';
 import { callApi } from '../lib/api';
 import { isBlankScheme, newPoint, schemeForServer, schemeFromServer, schemeProblem } from '../lib/scheme';
@@ -73,7 +74,7 @@ export function ExamPage({ exam: { link_uuid, teacher_key }, draftError, notSave
               {question.scheme_by_ai && !edited[question.id] && !question.is_graded && <Badge tone="warning">Drafted by AI. Please check it</Badge>}
               {question.is_graded && <Badge>Locked, because answers are graded with it</Badge>}
             </div>
-            <SchemeEditor points={schemeOf(question)} totalMarks={question.total_marks} onChange={(points) => edit(question, points)} locked={question.is_graded || busy !== ''} />
+            <SchemeEditor points={schemeOf(question)} totalMarks={question.total_marks} spellingCounts={exam.spelling_counts} onChange={(points) => edit(question, points)} locked={question.is_graded || busy !== ''} />
             {edited[question.id] && (
               <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
                 <Button look="secondary" onClick={() => run(`save ${question.id}`, () => saveScheme(question))} disabled={busy !== '' || problemOf(question) !== ''}>
@@ -85,6 +86,8 @@ export function ExamPage({ exam: { link_uuid, teacher_key }, draftError, notSave
           </div>
         </Sheet>
       ))}
+
+      <GradingRules exam={exam} teacherKey={teacher_key} onChange={setExam} />
 
       {!exam.is_open && (
         <div className="space-y-4 border-t border-line-strong pt-6">
@@ -98,6 +101,24 @@ export function ExamPage({ exam: { link_uuid, teacher_key }, draftError, notSave
         </div>
       )}
     </Page>
+  );
+}
+
+/* Rules for the whole exam. A locked rule that is not used is left out. */
+function GradingRules({ exam, teacherKey, onChange }) {
+  const { busy, error, run } = useAction();
+  const changeSpelling = (on) => run('spelling', async () => {
+    onChange(await callApi(`/exam/${exam.link_uuid}/spelling`, { method: 'PUT', teacherKey, body: { spelling_counts: on } }));
+  });
+  if (exam.spelling_locked && !exam.spelling_counts) return null;
+
+  return (
+    <Sheet aria-label="Grading rules" className="space-y-4">
+      <h2 className="text-xl">Grading rules</h2>
+      {exam.spelling_locked && <Badge>Locked, because a student has started</Badge>}
+      <SpellingSwitch checked={exam.spelling_counts} onChange={changeSpelling} disabled={exam.spelling_locked || busy !== ''} />
+      {error && <Notice tone="error">{error}</Notice>}
+    </Sheet>
   );
 }
 

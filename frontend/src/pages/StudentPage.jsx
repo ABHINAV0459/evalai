@@ -103,6 +103,7 @@ function StartPage({ examUuid, onStart }) {
         {exam.is_open ? (
           <form onSubmit={start} className="mt-5 space-y-5">
             <p>You can type your answers or add photos of handwritten ones. The timer starts when you press the button.</p>
+            {exam.spelling_counts && <p><strong>Spelling counts in this exam.</strong> Many spelling mistakes in one answer can cost marks.</p>}
             {exam.is_demo && <Notice tone="warning">This is a demo. Don’t enter personal details. A made-up name is fine.</Notice>}
             <Field label="Your name" value={name} onChange={(e) => setName(e.target.value)} maxLength={255} autoComplete="name" required />
             {error && <Notice tone="error">{error}</Notice>}

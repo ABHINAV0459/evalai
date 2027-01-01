@@ -1,6 +1,6 @@
 """
 EvalAI — Grading and results
-How an answer becomes a mark: read the photo, grade the text, and let the teacher check or change it.
+How an answer becomes a mark: read the photo, grade the text, cut marks if spelling counts, and let the teacher check or change it.
 """
 
 import re
@@ -17,6 +17,7 @@ from exams import require_teacher, scheme_points, teacher_exam
 from limits import limit_use
 from models import Evaluation, Exam, StudentSession, Submission
 from schemas import AnswerResult, GradingProblem, MarksUpdate, PhotoResponse, StudentResult, TextUpdate
+from spelling import cut_for_spelling
 from students import minutes_late
 from tricks import has_reader_words
 
@@ -29,6 +30,7 @@ TYPED_READER_WORDS = "The student typed [drawing] or [unclear]. Only the AI that
 NOTHING_READ = "The AI found no writing it could read in the photo."
 DRAWING = "This answer has a drawing. The AI cannot judge drawings well, so look at it yourself."
 UNCLEAR_WORDS = "A word that the AI could not read could change the marks."
+UNSURE_SPELLING = "Spelling would cost marks here, but the AI could not read every word. Some of these mistakes may be reading mistakes, so please check them."
 
 
 def teacher_submission(submission_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)) -> Submission:
@@ -52,6 +54,11 @@ def answer_text(submission: Submission) -> dict:
     return {"typed_answer": submission.student_answer or "", "answer_from_photo": photo_text(submission)}
 
 
+def teacher_rules(submission: Submission) -> dict:
+    """What the teacher decided about grading this answer."""
+    return {"scheme": scheme_points(submission.question), "spelling_counts": submission.question.exam.spelling_counts}
+
+
 def nothing_read(submission: Submission) -> bool:
     """True if there is a photo, but the AI could not read a single word in it."""
     read = photo_text(submission).replace("[unclear]", "")
@@ -70,6 +77,8 @@ def review_reason(submission: Submission, result: dict) -> Optional[str]:
         return DRAWING
     if any(point.get("unclear") for point in result["breakdown"]):
         return UNCLEAR_WORDS
+    if result.get("spelling", {}).get("marks_cut") and "[unclear" in photo_text(submission).lower():
+        return UNSURE_SPELLING
     return None
 
 
@@ -113,17 +122,17 @@ async def grade_submissions(db: Session, submissions: List[Submission]) -> dict:
             "question_text": submission.question.question_text,
             "question_image": submission.question.question_image_b64,
             "total_marks": submission.question.total_marks,
-            "scheme": scheme_points(submission.question),
+            **teacher_rules(submission),
             **answer_text(submission),
         })
     db.commit()
-    results = await grade_answers(answers)
+    results = await cut_for_spelling(answers, await grade_answers(answers))
 
     for submission, answer, result in zip(to_grade, answers, results):
         if isinstance(result, AIError):
             problems[submission.id] = str(result)
-        elif scheme_points(submission.question) != answer["scheme"]:
-            problems[submission.id] = "The marking scheme was changed during grading. Please grade this answer again."
+        elif not teacher_rules(submission).items() <= answer.items():
+            problems[submission.id] = "The marking scheme or another rule was changed during grading. Please grade this answer again."
         elif not answer_text(submission).items() <= answer.items():
             problems[submission.id] = "The text was changed during grading. Please grade this answer again."
         elif not submission.evaluation:
@@ -203,6 +212,7 @@ def answer_result(submission: Submission) -> AnswerResult:
         ai_marks=evaluation.total_marks_awarded if evaluation else None,
         first_ai_marks=submission.first_ai_marks,
         breakdown=evaluation.detailed_feedback["breakdown"] if evaluation else [],
+        spelling=evaluation.detailed_feedback.get("spelling") if evaluation else None,
     )
 
 

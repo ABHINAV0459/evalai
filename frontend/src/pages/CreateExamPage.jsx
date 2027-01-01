@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Page } from '../components/Page';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { SchemeEditor } from '../components/SchemeEditor';
+import { SpellingSwitch } from '../components/SpellingSwitch';
 import { Button, Field, Loading, Notice, Sheet } from '../components/ui';
 import { callApi } from '../lib/api';
 import { blankExam, isDraftKey, isDraftSaved, loadDraft, newQuestion, removeDraft, saveDraft } from '../lib/draft';
@@ -35,7 +36,7 @@ export function CreateExamPage({ onSaved, onReady }) {
   const [problem, setProblem] = useState('');
   const { busy, error, run } = useAction();
 
-  const { title, minutes, questions } = exam;
+  const { title, minutes, questions, spellingCounts } = exam;
   const needsDraft = questions.some((question) => isBlankScheme(question.scheme));
 
   const show = (next) => {
@@ -76,6 +77,7 @@ export function CreateExamPage({ onSaved, onReady }) {
         body: {
           title: title.trim(),
           duration_minutes: Number(minutes),
+          spelling_counts: spellingCounts,
           questions: questions.map((question) => ({
             question_text: question.text.trim(),
             question_image_b64: photoForServer(question.photo),
@@ -131,12 +133,17 @@ export function CreateExamPage({ onSaved, onReady }) {
             <div>
               <h3>Marking scheme</h3>
               <p className="mb-2 text-sm text-muted">What must an answer say to earn marks? Leave this blank and AI will draft it. You check it before students join.</p>
-              <SchemeEditor points={question.scheme} totalMarks={question.marks} onChange={(scheme) => changeQuestion(question.key, { scheme })} />
+              <SchemeEditor points={question.scheme} totalMarks={question.marks} spellingCounts={spellingCounts} onChange={(scheme) => changeQuestion(question.key, { scheme })} />
             </div>
           </Sheet>
         ))}
 
         <Button look="secondary" onClick={() => changeExam({ questions: [...questions, newQuestion(questions)] })}>Add a question</Button>
+
+        <Sheet aria-label="Grading rules" className="space-y-5">
+          <h2 className="text-xl">Grading rules</h2>
+          <SpellingSwitch checked={spellingCounts} onChange={(on) => changeExam({ spellingCounts: on })} />
+        </Sheet>
       </fieldset>
 
       <div className="space-y-4 border-t border-line-strong pt-6">

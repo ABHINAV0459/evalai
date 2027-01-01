@@ -8,7 +8,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import (
-    Column, Integer, String, Text, DateTime, Boolean, ForeignKey, JSON
+    Column, Integer, String, Text, DateTime, Boolean, ForeignKey, JSON, false
 )
 from sqlalchemy.orm import column_property, relationship
 
@@ -28,6 +28,7 @@ class Exam(Base):
     # Secret that proves "I am the teacher of this exam". Never send it to students.
     teacher_key = Column(String(64), nullable=False, default=lambda: secrets.token_urlsafe(32))
     is_demo = Column(Boolean, default=False, nullable=False)
+    spelling_counts = Column(Boolean, default=False, server_default=false(), nullable=False)  # many mistakes cost marks, see spelling.py
 
     questions = relationship("Question", back_populates="exam", cascade="all, delete-orphan", order_by="Question.id")
     sessions = relationship("StudentSession", back_populates="exam", cascade="all, delete-orphan")

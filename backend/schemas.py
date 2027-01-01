@@ -62,7 +62,12 @@ class QuestionCreate(BaseModel):
 class ExamCreate(FromVisitor):
     title: VisibleText = Field(..., max_length=255)
     duration_minutes: int = Field(default=120, ge=1, le=480)
+    spelling_counts: bool = False
     questions: List[QuestionCreate] = Field(..., min_length=1, max_length=MAX_QUESTIONS)
+
+
+class SpellingUpdate(BaseModel):
+    spelling_counts: bool
 
 
 class StudentJoinRequest(FromVisitor):
@@ -119,6 +124,8 @@ class ExamResponse(BaseModel):
     link_uuid: str
     is_open: bool
     is_demo: bool
+    spelling_counts: bool
+    spelling_locked: bool  # once a student has started, because the start page told them the rule
     questions: List[QuestionResponse] = []
 
     class Config:
@@ -146,12 +153,14 @@ class ExamInfo(BaseModel):
     total_marks: int
     is_open: bool
     is_demo: bool
+    spelling_counts: bool
 
 
 class SessionResponse(BaseModel):
     session_token: str
     student_name: str
     exam_title: str
+    spelling_counts: bool
     seconds_left: int  # below 0 when the time is up
     is_completed: bool
     minutes_late: int
@@ -187,6 +196,18 @@ class MarkedPoint(BaseModel):
     marks_awarded: int
 
 
+class SpellingMistake(BaseModel):
+    wrong: str
+    right: str
+
+
+class SpellingResult(BaseModel):
+    """What the built-in spelling rule did to one answer."""
+    mistakes: Optional[List[SpellingMistake]]  # None: not checked, because the teacher has their own rule
+    marks_cut: int
+    reason: str
+
+
 class AnswerResult(BaseModel):
     id: int
     question_id: int
@@ -200,6 +221,7 @@ class AnswerResult(BaseModel):
     ai_marks: Optional[int]
     first_ai_marks: Optional[int]
     breakdown: List[MarkedPoint]
+    spelling: Optional[SpellingResult]  # None: spelling does not count, or the answer is blank or not graded yet
 
 
 class StudentResult(BaseModel):

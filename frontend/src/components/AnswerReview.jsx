@@ -90,10 +90,28 @@ export function AnswerReview({ number, question, answer, teacherKey, problem, di
                 {point.unclear && <p className="col-start-1 font-semibold text-amber-ink">Depends on something AI could not read</p>}
               </li>
             ))}
+            {answer.spelling && <SpellingLine {...answer.spelling} />}
           </ul>
         </div>
       </div>
     </article>
+  );
+}
+
+/* What spelling cost, and which words were wrong. mistakes is null if the teacher has their own rule for this question. */
+function SpellingLine({ mistakes, marks_cut: cut, reason }) {
+  const count = mistakes?.length;
+  return (
+    <li className="grid grid-cols-[1fr_auto] gap-x-5 py-3">
+      <p className="font-semibold">Spelling{mistakes && (count === 0 ? ': no mistakes found' : count === 1 ? ': 1 mistake' : `: ${count} different mistakes`)}</p>
+      <p className="font-semibold tabular-nums">{cut ? `−${cut}` : 'nothing cut'}</p>
+      <p className="text-muted">{reason}</p>
+      {count > 0 && (
+        <ul className="col-start-1 flex min-w-0 flex-wrap gap-x-4">
+          {mistakes.map(({ wrong, right }) => <li key={right} className="min-w-0 break-words">{wrong} → {right}</li>)}
+        </ul>
+      )}
+    </li>
   );
 }
 

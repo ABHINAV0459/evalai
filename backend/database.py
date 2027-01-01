@@ -16,7 +16,8 @@ DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)  # some s
 
 # Columns added after the first version. Older databases get them when the app starts.
 NEW_COLUMNS = {
-    "exams": {"teacher_key": "VARCHAR(64)", "is_open": "BOOLEAN NOT NULL DEFAULT FALSE", "is_demo": "BOOLEAN NOT NULL DEFAULT FALSE"},
+    "exams": {"teacher_key": "VARCHAR(64)", "is_open": "BOOLEAN NOT NULL DEFAULT FALSE", "is_demo": "BOOLEAN NOT NULL DEFAULT FALSE",
+              "spelling_counts": "BOOLEAN NOT NULL DEFAULT FALSE"},
     "questions": {"scheme_by_ai": "BOOLEAN NOT NULL DEFAULT FALSE"},
     "submissions": {"ai_read_text": "TEXT", "corrected_text": "TEXT", "review_reason": "TEXT", "teacher_marks": "INTEGER", "first_ai_marks": "INTEGER"},
 }
@@ -34,12 +35,15 @@ Base = declarative_base()
 
 def upgrade_old_database():
     """Add columns that an older database does not have yet, so old exams keep working."""
+    # Online, two copies of the server can start at the same moment. Then Postgres skips a column that the other one has just added.
+    # SQLite does not know these words, but on a laptop there is only one server.
+    if_missing = "IF NOT EXISTS" if engine.dialect.name == "postgresql" else ""
     with engine.begin() as connection:
         for table, columns in NEW_COLUMNS.items():
             existing = {column["name"] for column in inspect(connection).get_columns(table)}
             for name, kind in columns.items():
                 if name not in existing:
-                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {kind}"))
+                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {if_missing} {name} {kind}"))
         for exam_id in connection.execute(text("SELECT id FROM exams WHERE teacher_key IS NULL")).scalars().all():
             connection.execute(
                 text("UPDATE exams SET teacher_key = :key WHERE id = :id"),

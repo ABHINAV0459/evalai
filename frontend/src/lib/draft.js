@@ -16,10 +16,11 @@ export const isDraftKey = (key) => key === TEXT || Boolean(key?.startsWith(PHOTO
 export const newQuestion = (others = []) => ({
   key: Math.max(0, ...others.map((question) => question.key)) + 1, text: '', photo: null, marks: '', scheme: [newPoint()],
 });
-export const blankExam = () => ({ title: '', minutes: '30', questions: [newQuestion()] });
+const NO_RULES = { spellingCounts: false };
+export const blankExam = () => ({ title: '', minutes: '30', questions: [newQuestion()], ...NO_RULES });
 
-const isBlank = ({ title, minutes, questions: [question, ...more] }) =>
-  !title && minutes === '30' && more.length === 0 && !question.text && !question.photo && question.marks === '' && isBlankScheme(question.scheme);
+const isBlank = ({ title, minutes, spellingCounts, questions: [question, ...more] }) =>
+  !title && minutes === '30' && !spellingCounts && more.length === 0 && !question.text && !question.photo && question.marks === '' && isBlankScheme(question.scheme);
 
 export const isDraftSaved = () => onlyHere === null;
 
@@ -29,6 +30,7 @@ export function loadDraft() {
   try {
     const draft = loadSaved(TEXT, null);
     return draft && {
+      ...NO_RULES, // an exam from an older version of this page does not have them
       ...draft,
       questions: draft.questions.map((question) => {
         const photo = loadSaved(PHOTO + question.key, null);

@@ -1,12 +1,12 @@
-import { newPoint, schemeMarks } from '../lib/scheme';
+import { isAboutSpelling, newPoint, schemeMarks } from '../lib/scheme';
 import { Button, inputClass } from './ui';
 
 const NO_ARROWS = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none'; // in a small box, the arrows cover the text
 // Room for two lines on a very small screen, and in browsers that cannot make a text box grow with its text
 const TWO_LINES = 'max-[360px]:min-h-18 not-supports-[field-sizing:content]:min-h-18';
 
-/* The marking scheme box: a list of points, each with its marks. */
-export function SchemeEditor({ points, totalMarks, onChange, locked = false }) {
+/* The marking scheme box: a list of points, each with its marks. spellingCounts: the built-in spelling rule is on for this exam. */
+export function SchemeEditor({ points, totalMarks, onChange, spellingCounts, locked = false }) {
   const change = (key, part) => onChange(points.map((point) => (point.key === key ? { ...point, ...part } : point)));
   const marks = schemeMarks(points);
 
@@ -52,6 +52,9 @@ export function SchemeEditor({ points, totalMarks, onChange, locked = false }) {
         {locked ? <span /> : <Button look="link" onClick={() => onChange([...points, newPoint()])}>Add a point</Button>}
         <span className="text-sm text-muted tabular-nums">{marks} of {totalMarks || 0} marks used</span>
       </div>
+      {spellingCounts && points.some((point) => isAboutSpelling(point.text)) && (
+        <p role="status" className="mt-1 text-sm text-amber-ink">This marking scheme talks about spelling. So your own words count here, and the built-in spelling rule is off for this question.</p>
+      )}
     </div>
   );
 }

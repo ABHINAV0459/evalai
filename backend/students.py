@@ -36,6 +36,7 @@ def session_response(session: StudentSession) -> SessionResponse:
         session_token=session.session_token,
         student_name=session.student_name,
         exam_title=session.exam.title,
+        spelling_counts=session.exam.spelling_counts,
         # The time left, not the end time: the clock on a student's phone can be wrong.
         seconds_left=int((session.ends_at - datetime.utcnow()).total_seconds()),
         is_completed=session.is_completed,
@@ -57,6 +58,7 @@ def get_exam_info(link_uuid: str, db: Session = Depends(get_db)):
         total_marks=sum(question.total_marks for question in exam.questions),
         is_open=exam.is_open,
         is_demo=exam.is_demo,
+        spelling_counts=exam.spelling_counts,
     )
 
 

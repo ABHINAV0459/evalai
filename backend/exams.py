@@ -13,8 +13,10 @@ from ai_evaluator import AIError, draft_schemes
 from database import get_db
 from demo import create_demo
 from limits import limit_use
-from models import Evaluation, Exam, Question, RubricItem, Submission
-from schemas import ExamCreate, ExamCreateResponse, ExamResponse, ExamStatusResponse, QuestionResponse, RubricItemCreate
+from models import Evaluation, Exam, Question, RubricItem, StudentSession, Submission
+from schemas import (
+    ExamCreate, ExamCreateResponse, ExamResponse, ExamStatusResponse, QuestionResponse, RubricItemCreate, SpellingUpdate
+)
 
 router = APIRouter(tags=["Exams (teacher)"])
 
@@ -57,6 +59,11 @@ def is_graded(db: Session, question: Question) -> bool:
     return db.query(Evaluation).join(Submission).filter(Submission.question_id == question.id).first() is not None
 
 
+def has_started(db: Session, exam: Exam) -> bool:
+    """True once any student has started this exam."""
+    return db.query(StudentSession).filter(StudentSession.exam_id == exam.id).first() is not None
+
+
 def question_response(db: Session, question: Question) -> QuestionResponse:
     """A question as the teacher sees it."""
     return QuestionResponse(
@@ -80,6 +87,8 @@ def exam_response(db: Session, exam: Exam) -> ExamResponse:
         link_uuid=exam.link_uuid,
         is_open=exam.is_open,
         is_demo=exam.is_demo,
+        spelling_counts=exam.spelling_counts,
+        spelling_locked=has_started(db, exam),
         questions=[question_response(db, question) for question in exam.questions],
     )
 
@@ -93,7 +102,7 @@ def start_demo(db: Session = Depends(get_db)):
 @router.post("/exam/create", response_model=ExamCreateResponse, dependencies=[Depends(limit_use("exam"))])
 def create_exam(exam_data: ExamCreate, db: Session = Depends(get_db)):
     """Create an exam. Questions may come without a marking scheme: AI can draft it next."""
-    exam = Exam(title=exam_data.title, duration_minutes=exam_data.duration_minutes)
+    exam = Exam(title=exam_data.title, duration_minutes=exam_data.duration_minutes, spelling_counts=exam_data.spelling_counts)
     for question in exam_data.questions:
         if question.rubric_items:
             check_scheme(question.rubric_items, question.total_marks)
@@ -150,6 +159,16 @@ def update_scheme(question_id: int, points: List[RubricItemCreate], x_teacher_ke
     question.scheme_by_ai = False
     db.commit()
     return question_response(db, question)
+
+
+@router.put("/exam/{link_uuid}/spelling", response_model=ExamResponse)
+def change_spelling(change: SpellingUpdate, exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
+    """The teacher turns "Spelling counts" on or off. It is locked after the first student has started."""
+    if has_started(db, exam):
+        raise HTTPException(status_code=409, detail="A student has already started, so this cannot be changed.")
+    exam.spelling_counts = change.spelling_counts
+    db.commit()
+    return exam_response(db, exam)
 
 
 @router.post("/exam/{link_uuid}/publish", response_model=ExamStatusResponse)

@@ -58,6 +58,28 @@ export function Field({ label, hint, as: Input = 'input', className = '', ...pro
   );
 }
 
+/* On or off, with a sentence that says what it does. */
+export function Switch({ label, hint, onChange, ...props }) {
+  const id = useId();
+  return (
+    <div className="flex items-start gap-4">
+      <input
+        id={id}
+        type="checkbox"
+        role="switch"
+        aria-describedby={`${id}-hint`}
+        onChange={(e) => onChange(e.target.checked)}
+        className="relative mt-0.5 h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-muted transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-5 before:rounded-full before:bg-white before:transition-transform checked:bg-brand checked:before:translate-x-5 disabled:cursor-not-allowed disabled:opacity-50"
+        {...props}
+      />
+      <div>
+        <label htmlFor={id} className="font-semibold">{label}</label>
+        <p id={`${id}-hint`} className="text-sm text-muted">{hint}</p>
+      </div>
+    </div>
+  );
+}
+
 export function Loading({ children = 'Loading…' }) {
   return (
     <p role="status" className="flex items-center gap-3 text-muted">

@@ -141,7 +141,7 @@ export function ExamRoom({ session, onSubmitted }) {
         <>
           <Sheet key={question.id} aria-label={`Question ${position + 1}`} className="space-y-6">
             <QuestionText number={position + 1} question={question} />
-            <AnswerBox answer={answers[question.id]} onChange={change} photoLimit={photoLimit(questions.length)} />
+            <AnswerBox answer={answers[question.id]} onChange={change} photoLimit={photoLimit(questions.length)} spellingCounts={session.spelling_counts} />
             {!saveFailed && isAnswered(question) && <p className="text-sm text-muted">Saved in this browser. Not submitted yet.</p>}
           </Sheet>
           <div className="flex justify-between gap-3">
@@ -170,7 +170,7 @@ export function ExamRoom({ session, onSubmitted }) {
 }
 
 /* Where the student answers: by typing, with a photo, or both. */
-function AnswerBox({ answer, onChange, photoLimit: limit }) {
+function AnswerBox({ answer, onChange, photoLimit: limit, spellingCounts }) {
   const [pasteBlocked, setPasteBlocked] = useState(false);
   const block = (e) => e.preventDefault();
 
@@ -179,6 +179,8 @@ function AnswerBox({ answer, onChange, photoLimit: limit }) {
       <div>
         <Field
           label="Your answer"
+          hint={spellingCounts ? 'Spelling counts in this exam.' : ''}
+          {...(spellingCounts && { spellCheck: false, autoCorrect: 'off' })} // no help from the browser, so it is the same for everybody
           as="textarea"
           rows={8}
           value={answer.text}

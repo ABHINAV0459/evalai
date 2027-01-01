@@ -1,5 +1,8 @@
 /* A marking scheme is a list of points. Each point says what earns marks, and how many. */
 let lastKey = 0;
+/* If a teacher writes their own rule about spelling, the built-in one is off. The server looks for the same letters. */
+export const isAboutSpelling = (text) => text.toLowerCase().includes('spell');
+
 export const newPoint = (text = '', marks = '') => ({ key: ++lastKey, text, marks: String(marks) });
 
 const isBlankPoint = (point) => !point.text.trim() && point.marks === '';
