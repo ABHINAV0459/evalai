@@ -23,8 +23,6 @@ from schemas import (
     SubmitAnswerRequest,
     SubmitResponse,
     EvaluationResponse,
-    QuestionResponse,
-    RubricItemResponse,
     ExamResultsResponse,
     SessionResult,
     SubmissionDetail,
@@ -202,23 +200,7 @@ def student_join(link_uuid: str, req: StudentJoinRequest, db: Session = Depends(
         exam_title=exam.title,
         started_at=session.started_at,
         auto_submit_at=session.auto_submit_at,
-        questions=[
-            QuestionResponse(
-                id=q.id,
-                question_text=q.question_text,
-                question_image_b64=q.question_image_b64,
-                total_marks=q.total_marks,
-                rubric_items=[
-                    RubricItemResponse(
-                        id=r.id,
-                        criteria_description=r.criteria_description,
-                        marks_allocated=r.marks_allocated,
-                    )
-                    for r in q.rubric_items
-                ],
-            )
-            for q in exam.questions
-        ],
+        questions=exam.questions,  # StudentQuestion leaves out the marking scheme
     )
 
 

@@ -55,15 +55,20 @@ class RubricItemResponse(BaseModel):
         from_attributes = True
 
 
-class QuestionResponse(BaseModel):
+class StudentQuestion(BaseModel):
+    """A question as students see it. The marking scheme is left out on purpose."""
     id: int
     question_text: Optional[str] = None
     question_image_b64: Optional[str] = None
     total_marks: int
-    rubric_items: List[RubricItemResponse] = []
 
     class Config:
         from_attributes = True
+
+
+class QuestionResponse(StudentQuestion):
+    """A question as the teacher sees it, with the marking scheme."""
+    rubric_items: List[RubricItemResponse] = []
 
 
 class ExamResponse(BaseModel):
@@ -98,7 +103,7 @@ class SessionResponse(BaseModel):
     exam_title: str
     started_at: datetime
     auto_submit_at: datetime
-    questions: List[QuestionResponse]
+    questions: List[StudentQuestion]
 
 
 class SubmitResponse(BaseModel):
