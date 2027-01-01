@@ -163,7 +163,7 @@ venv\Scripts\python -m pytest
 
 GitHub runs them after every push, together with the lint check and the build of the website.
 
-The answers from the tests above are in [`backend/tests/data`](backend/tests/data). This runs them with the real AI, and uses a part of your free daily limit:
+The lists of test answers are in [`backend/tests/data`](backend/tests/data). This runs one of them with the real AI, and uses a part of your free daily limit:
 
 ```
 venv\Scripts\python tests/real_ai.py tricks
