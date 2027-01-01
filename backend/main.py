@@ -157,6 +157,19 @@ def get_exam(exam: Exam = Depends(teacher_exam)):
 # Student Session Management
 # ──────────────────────────────────────────────
 
+def session_response(session: StudentSession) -> SessionResponse:
+    """What a student's page needs to show the exam. StudentQuestion leaves out the marking scheme."""
+    return SessionResponse(
+        session_token=session.session_token,
+        student_name=session.student_name,
+        exam_title=session.exam.title,
+        started_at=session.started_at,
+        auto_submit_at=session.auto_submit_at,
+        is_completed=session.is_completed,
+        questions=session.exam.questions,
+    )
+
+
 @app.post("/student/join/{link_uuid}", response_model=SessionResponse)
 def student_join(link_uuid: str, req: StudentJoinRequest, db: Session = Depends(get_db)):
     """
@@ -197,14 +210,7 @@ def student_join(link_uuid: str, req: StudentJoinRequest, db: Session = Depends(
     db.commit()
     db.refresh(session)
 
-    return SessionResponse(
-        session_token=session.session_token,
-        student_name=session.student_name,
-        exam_title=exam.title,
-        started_at=session.started_at,
-        auto_submit_at=session.auto_submit_at,
-        questions=exam.questions,  # StudentQuestion leaves out the marking scheme
-    )
+    return session_response(session)
 
 
 @app.post("/student/submit", response_model=SubmitResponse)
@@ -255,29 +261,13 @@ def student_submit(req: SubmitExamRequest, db: Session = Depends(get_db)):
     )
 
 
-@app.get("/student/session/{token}")
+@app.get("/student/session/{token}", response_model=SessionResponse)
 def get_session(token: str, db: Session = Depends(get_db)):
+    """Give a student their exam back after they refresh the page."""
     session = db.query(StudentSession).filter(StudentSession.session_token == token).first()
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    exam = session.exam
-    return {
-        "session_token": session.session_token,
-        "student_name": session.student_name,
-        "exam_title": exam.title,
-        "started_at": session.started_at.isoformat(),
-        "auto_submit_at": session.auto_submit_at.isoformat(),
-        "is_completed": session.is_completed,
-        "questions": [
-            {
-                "id": q.id,
-                "question_text": q.question_text,
-                "question_image_b64": q.question_image_b64,
-                "total_marks": q.total_marks,
-            }
-            for q in exam.questions
-        ],
-    }
+    return session_response(session)
 
 
 # ──────────────────────────────────────────────

@@ -107,6 +107,7 @@ class SessionResponse(BaseModel):
     exam_title: str
     started_at: datetime
     auto_submit_at: datetime
+    is_completed: bool
     questions: List[StudentQuestion]
 
 

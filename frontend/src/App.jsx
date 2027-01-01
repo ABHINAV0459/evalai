@@ -20,6 +20,61 @@ async function callApi(path, options) {
   return data;
 }
 
+/* Keep things in this browser, so refreshing the page does not lose them. */
+function loadSaved(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveInBrowser(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false; // the browser's storage is full or turned off
+  }
+}
+
+/* Phone photos can be 4 MB or more. Make them smaller, so they upload fast and fit in the browser's storage. */
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(image.naturalWidth * scale);
+      canvas.height = Math.round(image.naturalHeight * scale);
+      const context = canvas.getContext('2d');
+      context.fillStyle = 'white'; // otherwise see-through areas turn black
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('This file could not be opened as a photo. Please use a JPG or PNG.'));
+    };
+    image.src = url;
+  });
+}
+
+/* A card in the middle of the page for short messages. */
+function MessageCard({ title, children }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-6">
+      <div className="text-center p-8 bg-white rounded-xl border border-slate-200 shadow-sm max-w-md">
+        <h2 className="text-2xl font-bold text-slate-800 mb-2">{title}</h2>
+        <div className="text-slate-500">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 /* ═══════════════════════════════════════════════════════════
    Reusable Image Drop Zone — Drag & Drop, Paste, Click
    ═══════════════════════════════════════════════════════════ */
@@ -27,8 +82,7 @@ function ImageDropZone({ onImageSelected, icon = '📷', label, sublabel, height
   const [dragging, setDragging] = useState(false);
 
   const processFile = (file) => {
-    if (!file || !file.type.startsWith('image/')) return;
-    onImageSelected(file);
+    if (file) onImageSelected(file);
   };
 
   const handleDrop = (e) => {
@@ -97,7 +151,7 @@ function ImageDropZone({ onImageSelected, icon = '📷', label, sublabel, height
 /* ═══════════════════════════════════════════════════════════
    TEACHER DASHBOARD — Create Exam (Multi-Question + Image Upload)
    ═══════════════════════════════════════════════════════════ */
-function TeacherDashboard({ onExamCreated }) {
+function TeacherDashboard({ myExams, onExamCreated }) {
   const [title, setTitle] = useState('');
   const [duration, setDuration] = useState('');
   const [questions, setQuestions] = useState([{ text: '', marks: '', imageB64: null, imagePreview: null }]);
@@ -120,15 +174,14 @@ function TeacherDashboard({ onExamCreated }) {
     setQuestions(prev => prev.map((q, i) => i === idx ? { ...q, [field]: value } : q));
   };
 
-  const handleQuestionImage = (idx, file) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const b64 = e.target.result;
+  const handleQuestionImage = async (idx, file) => {
+    try {
+      const b64 = await shrinkImage(file);
       updateQuestion(idx, 'imageB64', b64);
       updateQuestion(idx, 'imagePreview', b64);
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      alert(err.message);
+    }
   };
 
   const removeQuestionImage = (idx) => {
@@ -136,14 +189,14 @@ function TeacherDashboard({ onExamCreated }) {
     updateQuestion(idx, 'imagePreview', null);
   };
 
-  const handlePaperUpload = (file) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      setPaperImageB64(e.target.result);
-      setPaperPreview(e.target.result);
-    };
-    reader.readAsDataURL(file);
+  const handlePaperUpload = async (file) => {
+    try {
+      const b64 = await shrinkImage(file);
+      setPaperImageB64(b64);
+      setPaperPreview(b64);
+    } catch (err) {
+      alert(err.message);
+    }
   };
 
   const handleCreate = async () => {
@@ -195,13 +248,11 @@ function TeacherDashboard({ onExamCreated }) {
 
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/exam/create`, {
+      const data = await callApi('/exam/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail ? JSON.stringify(data.detail) : "Server rejected the exam.");
       onExamCreated(data);
     } catch (err) {
       alert('Error creating exam: ' + err.message);
@@ -212,6 +263,23 @@ function TeacherDashboard({ onExamCreated }) {
 
   return (
     <div className="min-h-screen bg-slate-50 py-12 px-6 text-left">
+      {myExams.length > 0 && (
+        <div className="max-w-3xl mx-auto mb-6 bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+          <h2 className="font-bold text-slate-800">Your exams</h2>
+          <p className="mb-2 text-sm text-slate-500">Saved in this browser only.</p>
+          <ul className="divide-y divide-slate-100">
+            {myExams.map(exam => (
+              <li key={exam.link_uuid} className="flex items-center justify-between gap-4 py-2 text-sm font-semibold">
+                <span className="truncate text-slate-700">{exam.title}</span>
+                <span className="flex shrink-0 gap-4 text-blue-600">
+                  <a href={`#/teacher/${exam.link_uuid}`} className="hover:text-blue-800">Student link</a>
+                  <a href={`#/teacher/${exam.link_uuid}/results`} className="hover:text-blue-800">Results</a>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="max-w-3xl mx-auto bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="bg-slate-900 px-6 py-4">
           <h1 className="text-xl font-bold text-white">Create New Examination</h1>
@@ -345,18 +413,25 @@ function TeacherDashboard({ onExamCreated }) {
 /* ═══════════════════════════════════════════════════════════
    EXAM PUBLISHED — Share Link
    ═══════════════════════════════════════════════════════════ */
-function ExamPublished({ exam, onBack, onViewResults }) {
-  const [published, setPublished] = useState(false);
+function ExamPublished({ exam }) {
+  const [published, setPublished] = useState(null); // null until the server has told us
+  const [loadError, setLoadError] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [copied, setCopied] = useState(false);
   
   const studentLink = `${window.location.origin}#/exam/${exam.link_uuid}/join`;
 
+  // After a refresh, ask the server whether this exam was already published.
+  useEffect(() => {
+    callApi(`/exam/${exam.link_uuid}`, { headers: { 'X-Teacher-Key': exam.teacher_key } })
+      .then(data => setPublished(Boolean(data.link_expires_at)))
+      .catch(err => setLoadError(err.message));
+  }, [exam.link_uuid, exam.teacher_key]);
+
   const handlePublish = async () => {
     setPublishing(true);
     try {
-      const res = await fetch(`${API_URL}/exam/${exam.link_uuid}/publish`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
-      if (!res.ok) throw new Error('Failed to publish');
+      await callApi(`/exam/${exam.link_uuid}/publish`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
       setPublished(true);
     } catch (err) {
       alert(err.message);
@@ -374,8 +449,8 @@ function ExamPublished({ exam, onBack, onViewResults }) {
   return (
     <div className="min-h-screen bg-slate-50 py-12 px-6 flex items-center justify-center">
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-8 max-w-lg w-full text-center">
-        <h2 className="text-2xl font-bold text-slate-800 mb-2">Exam Created Successfully</h2>
-        <p className="text-slate-500 mb-6">Your Zero-Shot AI exam is ready. Publish it to allow students to join.</p>
+        <h2 className="text-2xl font-bold text-slate-800 mb-2">{exam.title}</h2>
+        <p className="text-slate-500 mb-6">{published ? 'Your exam is published. Send this link to your students.' : 'Your exam is ready. Publish it to allow students to join.'}</p>
         
         <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 mb-6 flex items-center justify-between">
           <span className="text-sm font-mono text-slate-600 truncate mr-4">{studentLink}</span>
@@ -384,15 +459,20 @@ function ExamPublished({ exam, onBack, onViewResults }) {
           </button>
         </div>
 
-        {!published ? (
+        {loadError ? (
+          <p className="text-sm text-red-700">{loadError}</p>
+        ) : published === null ? (
+          <p className="text-sm text-slate-500">Loading...</p>
+        ) : !published ? (
           <button onClick={handlePublish} disabled={publishing} className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition-colors">
             {publishing ? 'Publishing...' : 'Publish Examination'}
           </button>
         ) : (
-          <button onClick={onViewResults} className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors">
+          <a href={`#/teacher/${exam.link_uuid}/results`} className="block w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors">
             Open Live Results Dashboard
-          </button>
+          </a>
         )}
+        <a href="#/teacher" className="mt-4 inline-block text-sm font-semibold text-blue-600 hover:text-blue-800">All exams</a>
       </div>
     </div>
   );
@@ -401,7 +481,7 @@ function ExamPublished({ exam, onBack, onViewResults }) {
 /* ═══════════════════════════════════════════════════════════
    TEACHER RESULTS — Submissions & Grading Dashboard (Multi-Question)
    ═══════════════════════════════════════════════════════════ */
-function TeacherResults({ exam, onBack }) {
+function TeacherResults({ exam }) {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(true);
   const [gradingId, setGradingId] = useState(null);
@@ -461,9 +541,14 @@ function TeacherResults({ exam, onBack }) {
     <div className="min-h-screen bg-slate-50 text-left">
       <header className="bg-slate-900 border-b border-slate-700">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+          <div>
             <h1 className="text-xl font-semibold text-white">Live Results Dashboard</h1>
+            <p className="text-sm text-slate-400">{exam.title}</p>
           </div>
+          <nav className="flex shrink-0 gap-4 text-sm font-semibold text-slate-300">
+            <a href={`#/teacher/${exam.link_uuid}`} className="hover:text-white">Student link</a>
+            <a href="#/teacher" className="hover:text-white">All exams</a>
+          </nav>
         </div>
       </header>
       
@@ -565,7 +650,7 @@ function TeacherResults({ exam, onBack }) {
                                       </div>
                                     ) : (
                                       <div className="text-slate-700 text-sm whitespace-pre-wrap bg-slate-50 p-4 rounded-lg border border-slate-100">
-                                        {sub.student_answer || "Waiting for submission..."}
+                                        {sub.student_answer || "No answer given."}
                                       </div>
                                     )}
                                   </div>
@@ -632,13 +717,11 @@ function StudentJoin({ examUuid, onSessionCreated }) {
     if (!name.trim()) return alert("Please enter your name");
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/student/join/${examUuid}`, {
+      const data = await callApi(`/student/join/${examUuid}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ student_name: name })
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail);
       onSessionCreated(data);
     } catch(err) {
       alert("Error joining exam: " + err.message);
@@ -661,35 +744,87 @@ function StudentJoin({ examUuid, onSessionCreated }) {
   );
 }
 
+/* Shows the join form, or the exam this student already started in this browser. */
+function StudentPage({ examUuid }) {
+  const tokenKey = `evalai_student_${examUuid}`;
+  const [token, setToken] = useState(() => loadSaved(tokenKey, null));
+  const [session, setSession] = useState(null);
+  const [loadError, setLoadError] = useState('');
+
+  // After a refresh, the saved token gets the same exam back from the server.
+  useEffect(() => {
+    if (!token || session) return;
+    callApi(`/student/session/${token}`)
+      .then(setSession)
+      .catch(err => {
+        if (err.status === 404) {
+          localStorage.removeItem(tokenKey);
+          setToken(null);
+        } else {
+          setLoadError(err.message);
+        }
+      });
+  }, [token, session, tokenKey]);
+
+  const handleJoined = (newSession) => {
+    saveInBrowser(tokenKey, newSession.session_token);
+    setToken(newSession.session_token);
+    setSession(newSession);
+  };
+
+  const handleNewStudent = () => {
+    localStorage.removeItem(tokenKey);
+    setToken(null);
+    setSession(null);
+  };
+
+  if (session) return <ExamRoom key={session.session_token} session={session} onNewStudent={handleNewStudent} />;
+  if (loadError) {
+    return (
+      <MessageCard title="Could not open your exam">
+        <p>{loadError} Your answers are still saved in this browser.</p>
+        <button onClick={() => window.location.reload()} className="mt-4 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg">Try again</button>
+      </MessageCard>
+    );
+  }
+  if (token) return <MessageCard title="Opening your exam...">Please wait.</MessageCard>;
+  return <StudentJoin examUuid={examUuid} onSessionCreated={handleJoined} />;
+}
+
 /* ═══════════════════════════════════════════════════════════
    EXAM ROOM — Multi-Question + Handwritten Upload
    ═══════════════════════════════════════════════════════════ */
-function ExamRoom({ session }) {
-  const [answers, setAnswers] = useState(
-    session.questions.map(() => ({ text: '', imageB64: null, imagePreview: null, mode: 'type' }))
+function ExamRoom({ session, onNewStudent }) {
+  // Every part of an answer is saved on its own, so typing does not save the photos again each time.
+  const savedKey = (question, field) => `evalai_answer_${session.session_token}_${question.id}_${field}`;
+  const [answers, setAnswers] = useState(() =>
+    session.questions.map(q => ({
+      text: loadSaved(savedKey(q, 'text'), ''),
+      imageB64: loadSaved(savedKey(q, 'imageB64'), null),
+      mode: loadSaved(savedKey(q, 'mode'), 'type'),
+    }))
   );
+  const [saveFailed, setSaveFailed] = useState(false);
   const [submitted, setSubmitted] = useState(session.is_completed);
   const [submitting, setSubmitting] = useState(false);
   const [blockedAttempt, setBlockedAttempt] = useState(false);
 
   const updateAnswer = (idx, field, value) => {
     setAnswers(prev => prev.map((a, i) => i === idx ? { ...a, [field]: value } : a));
+    if (!saveInBrowser(savedKey(session.questions[idx], field), value)) setSaveFailed(true);
   };
 
-  const handleImageUpload = (idx, file) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const b64 = e.target.result;
-      updateAnswer(idx, 'imageB64', b64);
-      updateAnswer(idx, 'imagePreview', b64);
-    };
-    reader.readAsDataURL(file);
+  const handleImageUpload = async (idx, file) => {
+    try {
+      updateAnswer(idx, 'imageB64', await shrinkImage(file));
+    } catch (err) {
+      alert(err.message);
+    }
   };
 
-  const removeImage = (idx) => {
-    updateAnswer(idx, 'imageB64', null);
-    updateAnswer(idx, 'imagePreview', null);
+  const handleSubmitted = () => {
+    session.questions.forEach(q => ['text', 'imageB64', 'mode'].forEach(field => localStorage.removeItem(savedKey(q, field))));
+    setSubmitted(true);
   };
 
   const handleSubmit = async () => {
@@ -711,10 +846,10 @@ function ExamRoom({ session }) {
           })),
         }),
       });
-      setSubmitted(true);
+      handleSubmitted();
     } catch (err) {
       alert(err.message);
-      if (err.status === 409) setSubmitted(true); // already handed in earlier
+      if (err.status === 409) handleSubmitted(); // already handed in earlier
     } finally {
       setSubmitting(false);
     }
@@ -726,6 +861,7 @@ function ExamRoom({ session }) {
         <div className="text-center p-8 bg-white rounded-xl border shadow-sm max-w-md">
           <h2 className="text-2xl font-bold text-emerald-600 mb-2">Submitted!</h2>
           <p className="text-slate-500">Your answers have been sent to the AI for grading.</p>
+          <button onClick={onNewStudent} className="mt-4 text-sm font-semibold text-blue-600 hover:text-blue-800">Another student? Join here</button>
         </div>
       </div>
     );
@@ -736,8 +872,14 @@ function ExamRoom({ session }) {
       <div className="max-w-3xl mx-auto">
         <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">
           <h2 className="text-xl font-bold text-slate-800 border-b pb-4">{session.exam_title}</h2>
-          <p className="text-sm text-slate-500 mt-2">{session.questions.length} question{session.questions.length !== 1 ? 's' : ''} — Answer all questions below</p>
+          <p className="text-sm text-slate-500 mt-2">{session.student_name} — {session.questions.length} question{session.questions.length !== 1 ? 's' : ''} — Answer all questions below</p>
         </div>
+
+        {saveFailed && (
+          <p className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            This browser has no space left to keep a copy of your answers. Do not refresh or close this page before you submit.
+          </p>
+        )}
 
         <div className="space-y-6">
           {session.questions.map((q, idx) => (
@@ -791,11 +933,11 @@ function ExamRoom({ session }) {
                 />
               ) : (
                 <div>
-                  {answers[idx].imagePreview ? (
+                  {answers[idx].imageB64 ? (
                     <div className="relative">
-                      <img src={answers[idx].imagePreview} alt="Your handwritten answer" className="w-full max-h-64 object-contain rounded-lg border border-slate-200 bg-white" />
+                      <img src={answers[idx].imageB64} alt="Your handwritten answer" className="w-full max-h-64 object-contain rounded-lg border border-slate-200 bg-white" />
                       <button
-                        onClick={() => removeImage(idx)}
+                        onClick={() => updateAnswer(idx, 'imageB64', null)}
                         className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-8 h-8 text-sm font-bold hover:bg-red-600 transition-colors shadow-lg"
                       >✕</button>
                       <p className="text-xs text-emerald-600 mt-2 font-semibold">✓ Handwritten answer uploaded — AI will read your handwriting</p>
@@ -832,42 +974,48 @@ function ExamRoom({ session }) {
 
 /* ═══════════════════════════════════════════════════════════
    APP — Main Router
+   The page address decides what to show, so a refresh stays on the same page.
    ═══════════════════════════════════════════════════════════ */
+function readRoute() {
+  const address = window.location.hash.slice(1);
+  const student = address.match(/^\/exam\/([^/]+)\/join$/);
+  if (student) return { page: 'student', examUuid: student[1] };
+  const teacher = address.match(/^\/teacher\/([^/]+)(\/results)?$/);
+  if (teacher) return { page: teacher[2] ? 'results' : 'share', examUuid: teacher[1] };
+  return { page: 'create' };
+}
+
 export default function App() {
-  const [route, setRoute] = useState('teacher');
-  const [examData, setExamData] = useState(null);
-  const [sessionData, setSessionData] = useState(null);
-  const [examUuid, setExamUuid] = useState(null);
+  const [route, setRoute] = useState(readRoute);
+  const [myExams, setMyExams] = useState(() => loadSaved('evalai_my_exams', []));
 
   useEffect(() => {
-    const handleHash = () => {
-      const hash = window.location.hash.slice(1);
-      if (hash.startsWith('/exam/') && hash.endsWith('/join')) {
-        setExamUuid(hash.replace('/exam/', '').replace('/join', ''));
-        setRoute('student-join');
-      } else if (hash === '/teacher' || hash === '' || hash === '/') {
-        setRoute('teacher');
-      }
-    };
-    handleHash();
-    window.addEventListener('hashchange', handleHash);
-    return () => window.removeEventListener('hashchange', handleHash);
+    const handleAddressChange = () => setRoute(readRoute());
+    window.addEventListener('hashchange', handleAddressChange);
+    return () => window.removeEventListener('hashchange', handleAddressChange);
   }, []);
 
-  if (route === 'teacher') {
-    if (examData) {
-      return <ExamPublished exam={examData} onBack={() => setExamData(null)} onViewResults={() => setRoute('teacher-results')} />;
+  const handleExamCreated = ({ title, link_uuid, teacher_key }) => {
+    const exams = [{ title, link_uuid, teacher_key }, ...loadSaved('evalai_my_exams', [])];
+    if (!saveInBrowser('evalai_my_exams', exams)) {
+      alert('This browser could not save your exam. Keep this page open, or you will lose access to the results.');
     }
-    return <TeacherDashboard onExamCreated={setExamData} />;
+    setMyExams(exams);
+    window.location.hash = `/teacher/${link_uuid}`;
+  };
+
+  if (route.page === 'student') return <StudentPage key={route.examUuid} examUuid={route.examUuid} />;
+  if (route.page === 'create') return <TeacherDashboard myExams={myExams} onExamCreated={handleExamCreated} />;
+
+  const exam = myExams.find(e => e.link_uuid === route.examUuid);
+  if (!exam) {
+    return (
+      <MessageCard title="This exam is not in this browser">
+        <p>Only the browser that created an exam can open its results.</p>
+        <a href="#/teacher" className="mt-4 inline-block font-semibold text-blue-600 hover:text-blue-800">Create an exam</a>
+      </MessageCard>
+    );
   }
-  if (route === 'teacher-results') {
-    return <TeacherResults exam={examData} onBack={() => setRoute('teacher')} />;
-  }
-  if (route === 'student-join') {
-    if (sessionData) return <ExamRoom session={sessionData} />;
-    return <StudentJoin examUuid={examUuid} onSessionCreated={(data) => { setSessionData(data); setRoute('exam-room'); }} />;
-  }
-  if (route === 'exam-room' && sessionData) return <ExamRoom session={sessionData} />;
-  
-  return <TeacherDashboard onExamCreated={setExamData} />;
+  if (route.page === 'results') return <TeacherResults key={exam.link_uuid} exam={exam} />;
+  return <ExamPublished key={exam.link_uuid} exam={exam} />;
 }

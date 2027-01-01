@@ -27,7 +27,7 @@ class Exam(Base):
     # Secret that proves "I am the teacher of this exam". Never send it to students.
     teacher_key = Column(String(64), nullable=False, default=lambda: secrets.token_urlsafe(32))
 
-    questions = relationship("Question", back_populates="exam", cascade="all, delete-orphan")
+    questions = relationship("Question", back_populates="exam", cascade="all, delete-orphan", order_by="Question.id")
     sessions = relationship("StudentSession", back_populates="exam", cascade="all, delete-orphan")
 
 
