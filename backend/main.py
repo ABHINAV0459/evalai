@@ -1,6 +1,6 @@
 """
 EvalAI — FastAPI Application
-All API routes with security logic for link expiry and auto-submit.
+All API routes: what teachers and students can do, and the checks that keep them apart.
 """
 
 import logging
@@ -18,7 +18,7 @@ from schemas import (
     ExamCreate,
     ExamCreateResponse,
     ExamResponse,
-    PublishResponse,
+    ExamStatusResponse,
     StudentJoinRequest,
     SessionResponse,
     SubmitExamRequest,
@@ -134,17 +134,20 @@ def create_exam(exam_data: ExamCreate, db: Session = Depends(get_db)):
     )
 
 
-@app.post("/exam/{link_uuid}/publish", response_model=PublishResponse)
+@app.post("/exam/{link_uuid}/publish", response_model=ExamStatusResponse)
 def publish_exam(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
-    """Publish exam — sets link_expires_at to exactly 15 minutes from now."""
-    exam.link_expires_at = datetime.utcnow() + timedelta(minutes=15)
+    """Open the exam. The student link works until the teacher closes it."""
+    exam.is_open = True
     db.commit()
-    db.refresh(exam)
+    return exam
 
-    return PublishResponse(
-        message="Exam published. Link expires in 15 minutes.",
-        link_expires_at=exam.link_expires_at,
-    )
+
+@app.post("/exam/{link_uuid}/close", response_model=ExamStatusResponse)
+def close_exam(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
+    """Stop new students from joining. Students who already joined can still finish."""
+    exam.is_open = False
+    db.commit()
+    return exam
 
 
 @app.get("/exam/{link_uuid}", response_model=ExamResponse)
@@ -172,30 +175,14 @@ def session_response(session: StudentSession) -> SessionResponse:
 
 @app.post("/student/join/{link_uuid}", response_model=SessionResponse)
 def student_join(link_uuid: str, req: StudentJoinRequest, db: Session = Depends(get_db)):
-    """
-    Student joins an exam session.
-
-    Security:
-    - 403 if exam has not been published yet.
-    - 403 if current time is past link_expires_at ("Exam link has expired").
-    - On success: creates StudentSession with auto_submit_at = now + duration_minutes.
-    """
+    """A student joins with their name. Only works while the exam is open."""
     exam = db.query(Exam).filter(Exam.link_uuid == link_uuid).first()
     if not exam:
         raise HTTPException(status_code=404, detail="Exam not found")
-
-    # Security Check: link must be published
-    if exam.link_expires_at is None:
+    if not exam.is_open:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Exam has not been published yet",
-        )
-
-    # Security Check: link expiry
-    if datetime.utcnow() > exam.link_expires_at:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Exam link has expired",
+            detail="This exam is not open right now. Ask your teacher to open it.",
         )
 
     now = datetime.utcnow()

@@ -81,7 +81,7 @@ class ExamResponse(BaseModel):
     duration_minutes: int
     created_at: datetime
     link_uuid: str
-    link_expires_at: Optional[datetime] = None
+    is_open: bool
     questions: List[QuestionResponse] = []
 
     class Config:
@@ -96,9 +96,8 @@ class ExamCreateResponse(BaseModel):
     message: str
 
 
-class PublishResponse(BaseModel):
-    message: str
-    link_expires_at: datetime
+class ExamStatusResponse(BaseModel):
+    is_open: bool
 
 
 class SessionResponse(BaseModel):

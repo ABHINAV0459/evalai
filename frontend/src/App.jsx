@@ -414,29 +414,29 @@ function TeacherDashboard({ myExams, onExamCreated }) {
    EXAM PUBLISHED — Share Link
    ═══════════════════════════════════════════════════════════ */
 function ExamPublished({ exam }) {
-  const [published, setPublished] = useState(null); // null until the server has told us
+  const [isOpen, setIsOpen] = useState(null); // null until the server has told us
   const [loadError, setLoadError] = useState('');
-  const [publishing, setPublishing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   
   const studentLink = `${window.location.origin}#/exam/${exam.link_uuid}/join`;
 
-  // After a refresh, ask the server whether this exam was already published.
+  // After a refresh, ask the server whether this exam is open to students.
   useEffect(() => {
     callApi(`/exam/${exam.link_uuid}`, { headers: { 'X-Teacher-Key': exam.teacher_key } })
-      .then(data => setPublished(Boolean(data.link_expires_at)))
+      .then(data => setIsOpen(data.is_open))
       .catch(err => setLoadError(err.message));
   }, [exam.link_uuid, exam.teacher_key]);
 
-  const handlePublish = async () => {
-    setPublishing(true);
+  const changeStatus = async (action) => { // 'publish' or 'close'
+    setSaving(true);
     try {
-      await callApi(`/exam/${exam.link_uuid}/publish`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
-      setPublished(true);
+      const data = await callApi(`/exam/${exam.link_uuid}/${action}`, { method: 'POST', headers: { 'X-Teacher-Key': exam.teacher_key } });
+      setIsOpen(data.is_open);
     } catch (err) {
       alert(err.message);
     } finally {
-      setPublishing(false);
+      setSaving(false);
     }
   };
 
@@ -450,8 +450,11 @@ function ExamPublished({ exam }) {
     <div className="min-h-screen bg-slate-50 py-12 px-6 flex items-center justify-center">
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-8 max-w-lg w-full text-center">
         <h2 className="text-2xl font-bold text-slate-800 mb-2">{exam.title}</h2>
-        <p className="text-slate-500 mb-6">{published ? 'Your exam is published. Send this link to your students.' : 'Your exam is ready. Publish it to allow students to join.'}</p>
-        
+        <p className="text-slate-500 mb-6">
+          {isOpen === true && 'This exam is open. Send this link to your students. It works until you close the exam.'}
+          {isOpen === false && 'Students cannot join right now. Publish the exam to let them in.'}
+        </p>
+
         <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 mb-6 flex items-center justify-between">
           <span className="text-sm font-mono text-slate-600 truncate mr-4">{studentLink}</span>
           <button onClick={copyLink} className="text-xs font-bold bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-1.5 rounded transition-colors">
@@ -461,18 +464,27 @@ function ExamPublished({ exam }) {
 
         {loadError ? (
           <p className="text-sm text-red-700">{loadError}</p>
-        ) : published === null ? (
+        ) : isOpen === null ? (
           <p className="text-sm text-slate-500">Loading...</p>
-        ) : !published ? (
-          <button onClick={handlePublish} disabled={publishing} className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition-colors">
-            {publishing ? 'Publishing...' : 'Publish Examination'}
-          </button>
+        ) : isOpen ? (
+          <>
+            <a href={`#/teacher/${exam.link_uuid}/results`} className="block w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors">
+              Open Live Results Dashboard
+            </a>
+            <button onClick={() => changeStatus('close')} disabled={saving} className="mt-3 w-full py-3 border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold rounded-lg transition-colors">
+              {saving ? 'Closing...' : 'Close Exam to New Students'}
+            </button>
+            <p className="mt-2 text-xs text-slate-500">Students who already joined can still finish.</p>
+          </>
         ) : (
-          <a href={`#/teacher/${exam.link_uuid}/results`} className="block w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors">
-            Open Live Results Dashboard
-          </a>
+          <button onClick={() => changeStatus('publish')} disabled={saving} className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition-colors">
+            {saving ? 'Publishing...' : 'Publish Examination'}
+          </button>
         )}
-        <a href="#/teacher" className="mt-4 inline-block text-sm font-semibold text-blue-600 hover:text-blue-800">All exams</a>
+        <div className="mt-4 flex justify-center gap-6 text-sm font-semibold text-blue-600">
+          {!isOpen && <a href={`#/teacher/${exam.link_uuid}/results`} className="hover:text-blue-800">Results</a>}
+          <a href="#/teacher" className="hover:text-blue-800">All exams</a>
+        </div>
       </div>
     </div>
   );

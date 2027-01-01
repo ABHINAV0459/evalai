@@ -23,7 +23,8 @@ class Exam(Base):
     duration_minutes = Column(Integer, default=120, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     link_uuid = Column(String(36), unique=True, nullable=False, default=lambda: str(uuid4()))
-    link_expires_at = Column(DateTime, nullable=True)
+    # Students can join only while this is on. The teacher turns it on and off.
+    is_open = Column(Boolean, default=False, nullable=False)
     # Secret that proves "I am the teacher of this exam". Never send it to students.
     teacher_key = Column(String(64), nullable=False, default=lambda: secrets.token_urlsafe(32))
 

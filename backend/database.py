@@ -26,6 +26,8 @@ def upgrade_old_database():
     with engine.begin() as connection:
         if "teacher_key" not in columns:
             connection.execute(text("ALTER TABLE exams ADD COLUMN teacher_key VARCHAR(64)"))
+        if "is_open" not in columns:
+            connection.execute(text("ALTER TABLE exams ADD COLUMN is_open BOOLEAN NOT NULL DEFAULT 0"))
         for exam_id in connection.execute(text("SELECT id FROM exams WHERE teacher_key IS NULL")).scalars().all():
             connection.execute(
                 text("UPDATE exams SET teacher_key = :key WHERE id = :id"),
