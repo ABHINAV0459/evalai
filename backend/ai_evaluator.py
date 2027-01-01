@@ -233,7 +233,15 @@ def _read_reply(reply: Dict[str, Any]) -> Dict[str, Any]:
     if finish_reason != "STOP":
         raise AIError(f"The AI stopped before it finished ({finish_reason}). Please try again.")
 
-    return json.loads("".join(part.get("text", "") for part in candidates[0]["content"]["parts"]))
+    answer = json.loads("".join(part.get("text", "") for part in candidates[0]["content"]["parts"]))
+    if not isinstance(answer, dict):
+        raise ValueError("The reply is not a JSON object")
+    return answer
+
+
+def _is_whole(number: Any) -> bool:
+    """True for 2 and 2.0. Not for 1.5, "2" or true. Marks are always whole numbers, and the AI sometimes forgets that."""
+    return type(number) in (int, float) and number % 1 == 0
 
 
 def _photo_part(photo_b64: str) -> Dict[str, Any]:
@@ -261,15 +269,18 @@ async def draft_schemes(questions: List[Dict[str, Any]]) -> List[Any]:
     reply = await _ask_gemini(DRAFT_INSTRUCTIONS, parts, DRAFT_REPLY)
 
     drafts = {draft.get("question_number"): draft.get("points") or [] for draft in reply.get("questions", [])}
-    results = []
-    for number, question in enumerate(questions, start=1):
-        points = drafts.get(number, [])
-        adds_up = sum(point["marks"] for point in points) == question["total_marks"]
-        if adds_up and all(point["marks"] > 0 and point["criteria"].strip() for point in points):
-            results.append(points)
-        else:
-            results.append(AIError("The AI's marking scheme did not add up to the question's marks. Try again, or write your own."))
-    return results
+    return [_check_draft(drafts.get(number, []), question["total_marks"]) for number, question in enumerate(questions, start=1)]
+
+
+def _check_draft(points: List[Dict[str, Any]], total_marks: int) -> Any:
+    """A drafted scheme can be used only if every point is complete and the marks add up."""
+    try:
+        complete = all(point["criteria"].strip() and _is_whole(point["marks"]) and point["marks"] > 0 for point in points)
+        if complete and sum(point["marks"] for point in points) == total_marks:
+            return [{"criteria": point["criteria"], "marks": int(point["marks"])} for point in points]
+    except (AttributeError, KeyError, TypeError):
+        pass  # a part is missing
+    return AIError("The AI's marking scheme did not add up to the question's marks. Try again, or write your own.")
 
 
 async def read_photos(photos: List[str]) -> List[Any]:
@@ -374,7 +385,7 @@ def _no_answer(scheme: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def _check_marks(reply: Dict[str, Any], answer_id: int, answer: Dict[str, Any]) -> Any:
-    """Match the AI's marks to the teacher's scheme. If something is missing, it is an error, never a guess."""
+    """Match the AI's marks to the teacher's scheme. If something is missing or strange, it is an error, never a guess."""
     has_unclear_word = "[unclear" in answer["answer_from_photo"].lower()
     breakdown = []
     try:
@@ -382,12 +393,17 @@ def _check_marks(reply: Dict[str, Any], answer_id: int, answer: Dict[str, Any]) 
         talks_to_grader = graded["talks_to_grader"]
         marked = {point["point_number"]: point for point in graded["points"]}
         for n, point in enumerate(answer["scheme"], start=1):
-            marks = max(0, min(marked[n]["marks_awarded"], point["max_marks"]))  # never below 0, never above the scheme
+            reasoning, unclear, given = marked[n]["reasoning"], marked[n]["unclear"], marked[n]["marks_awarded"]
+            if not _is_whole(given):
+                return AIError("The AI gave a mark that is not a whole number. Please try again.")
+            if not isinstance(reasoning, str) or not isinstance(unclear, bool):
+                raise TypeError("The reasoning is missing")
+            marks = max(0, min(int(given), point["max_marks"]))  # never below 0, never above the scheme
             breakdown.append({
                 **point,
-                "reasoning": marked[n]["reasoning"],
+                "reasoning": reasoning,
                 # An unreadable word could be just what is missing here. The AI sometimes overlooks that, so the server decides it.
-                "unclear": has_unclear_word and (marked[n]["unclear"] or marks < point["max_marks"]),
+                "unclear": has_unclear_word and (unclear or marks < point["max_marks"]),
                 "marks_awarded": marks,
             })
     except (KeyError, StopIteration, TypeError):
