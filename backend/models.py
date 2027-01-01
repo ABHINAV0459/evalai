@@ -10,7 +10,7 @@ from uuid import uuid4
 from sqlalchemy import (
     Column, Integer, String, Text, DateTime, Boolean, ForeignKey, JSON
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import column_property, relationship
 
 from database import Base
 
@@ -71,7 +71,7 @@ class StudentSession(Base):
     is_completed = Column(Boolean, default=False, nullable=False)
 
     exam = relationship("Exam", back_populates="sessions")
-    submissions = relationship("Submission", back_populates="session", cascade="all, delete-orphan")
+    submissions = relationship("Submission", back_populates="session", cascade="all, delete-orphan", order_by="Submission.question_id")
 
 
 class Submission(Base):
@@ -80,12 +80,29 @@ class Submission(Base):
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("student_sessions.id"), nullable=False)
     question_id = Column(Integer, ForeignKey("questions.id"), nullable=False)
-    student_answer = Column(Text, nullable=True)
+    student_answer = Column(Text, nullable=True)  # what the student typed
     answer_image_b64 = Column(Text, nullable=True)  # base64-encoded handwritten answer photo
+    has_photo = column_property(answer_image_b64.isnot(None))  # lets us check without loading the whole photo
+
+    ai_read_text = Column(Text, nullable=True)  # what the AI read in the photo. None: not read yet
+    corrected_text = Column(Text, nullable=True)  # the same text after the teacher corrected it
+    review_reason = Column(Text, nullable=True)  # why the teacher must look at this answer. None: no need
+
+    teacher_marks = Column(Integer, nullable=True)  # the teacher's own mark. It counts instead of the AI's mark
+    first_ai_marks = Column(Integer, nullable=True)  # the AI's mark before the teacher corrected the text
 
     session = relationship("StudentSession", back_populates="submissions")
     question = relationship("Question", back_populates="submissions")
-    evaluation = relationship("Evaluation", back_populates="submission", uselist=False)
+    evaluation = relationship("Evaluation", back_populates="submission", uselist=False, cascade="all, delete-orphan")
+
+    @property
+    def marks(self):
+        """The mark that counts. None while there is no final mark: not graded yet, or a teacher must look first."""
+        if self.teacher_marks is not None:
+            return self.teacher_marks
+        if self.review_reason or not self.evaluation:
+            return None
+        return self.evaluation.total_marks_awarded
 
 
 class Evaluation(Base):

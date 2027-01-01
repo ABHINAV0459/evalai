@@ -14,6 +14,7 @@ SQLALCHEMY_DATABASE_URL = "sqlite:///./evalai.db"
 NEW_COLUMNS = {
     "exams": {"teacher_key": "VARCHAR(64)", "is_open": "BOOLEAN NOT NULL DEFAULT 0"},
     "questions": {"scheme_by_ai": "BOOLEAN NOT NULL DEFAULT 0"},
+    "submissions": {"ai_read_text": "TEXT", "corrected_text": "TEXT", "review_reason": "TEXT", "teacher_marks": "INTEGER", "first_ai_marks": "INTEGER"},
 }
 
 engine = create_engine(

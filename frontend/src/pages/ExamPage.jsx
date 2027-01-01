@@ -8,7 +8,7 @@ import { isBlankScheme, newPoint, schemeForServer, schemeFromServer, schemeProbl
 import { useAction } from '../lib/useAction';
 
 /* One exam for its teacher: check the marking schemes, open the exam and share the student link. */
-export function ExamPage({ exam: { link_uuid, teacher_key }, draftError }) {
+export function ExamPage({ exam: { link_uuid, teacher_key }, draftError, notSaved }) {
   const [exam, setExam] = useState(null);
   const [edited, setEdited] = useState({}); // question id -> marking scheme that is changed but not saved yet
   const [loadError, setLoadError] = useState('');
@@ -49,6 +49,7 @@ export function ExamPage({ exam: { link_uuid, teacher_key }, draftError }) {
 
   return (
     <Page title={exam.title} intro={`${exam.questions.length} ${exam.questions.length === 1 ? 'question' : 'questions'}, ${totalMarks} marks, ${exam.duration_minutes} minutes`}>
+      {notSaved && <Notice tone="error">This browser could not save your exam. Keep this page open, or you will lose access to its results.</Notice>}
       {exam.is_open && <ShareLink link={`${window.location.href.split('#')[0]}#/exam/${link_uuid}/join`} resultsLink={`#/teacher/${link_uuid}/results`} onClose={closeExam} closing={busy === 'close'} />}
       {exam.is_open && error && <Notice tone="error">{error}</Notice>}
 

@@ -126,56 +126,55 @@ class SubmitResponse(BaseModel):
     minutes_late: int  # 0 when the exam was handed in on time
 
 
-class EvaluationBreakdownItem(BaseModel):
+# ──────────────────────────────────────────────
+# Results, for the teacher
+# ──────────────────────────────────────────────
+
+class MarksUpdate(BaseModel):
+    marks: Optional[int] = Field(..., ge=0)  # None: use the AI's mark again
+
+
+class TextUpdate(BaseModel):
+    text: str
+
+
+class PhotoResponse(BaseModel):
+    photo_b64: str
+
+
+class MarkedPoint(BaseModel):
+    """One point of the marking scheme, with the AI's reasoning and marks."""
     criteria: str
     max_marks: int = 0
-    marks_awarded: int
     reasoning: str
+    unclear: bool = False  # this point depends on something the AI could not read
+    marks_awarded: int
 
 
-class EvaluationResponse(BaseModel):
-    submission_id: int
-    total_score: int
-    breakdown: List[EvaluationBreakdownItem]
-
-
-# ──────────────────────────────────────────────
-# Results Dashboard Schemas
-# ──────────────────────────────────────────────
-
-class SubmissionDetail(BaseModel):
+class AnswerResult(BaseModel):
     id: int
     question_id: int
-    student_answer: Optional[str] = None
-    answer_image_b64: Optional[str] = None
-
-    class Config:
-        from_attributes = True
-
-
-class EvaluationDetail(BaseModel):
-    total_marks_awarded: int
-    breakdown: List[EvaluationBreakdownItem]
-
-    class Config:
-        from_attributes = True
+    student_answer: str
+    has_photo: bool  # the photo itself is loaded separately, and only once
+    ai_read_text: Optional[str]
+    corrected_text: Optional[str]
+    review_reason: Optional[str]
+    marks: Optional[int]  # the mark that counts
+    teacher_marks: Optional[int]
+    ai_marks: Optional[int]
+    first_ai_marks: Optional[int]
+    breakdown: List[MarkedPoint]
 
 
-class SessionResult(BaseModel):
+class StudentResult(BaseModel):
     session_id: int
     student_name: str
-    started_at: datetime
-    submitted_at: Optional[datetime] = None
     is_completed: bool
-    submissions: List[SubmissionDetail] = []
-    evaluations: List[EvaluationDetail] = []
-
-    class Config:
-        from_attributes = True
+    time_is_up: bool
+    minutes_late: int
+    submissions: List[AnswerResult]
 
 
-class ExamResultsResponse(BaseModel):
-    exam_id: int
-    exam_title: str
-    sessions: List[SessionResult]
-
+class GradingProblem(BaseModel):
+    submission_id: int
+    error: str

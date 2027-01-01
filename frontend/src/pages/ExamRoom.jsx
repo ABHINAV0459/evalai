@@ -84,7 +84,7 @@ export function ExamRoom({ session, onSubmitted }) {
             {secondsLeft > 0 ? `${asClock(secondsLeft)} left` : 'Time is up'}
           </p>
         </div>
-        <nav aria-label="Questions" className="mt-2 flex items-center gap-2 overflow-x-auto py-1">
+        <nav aria-label="Questions" className="-mx-1 mt-2 flex items-center gap-2 overflow-x-auto p-1">
           {questions.map((each, index) => (
             <button
               key={each.id}
