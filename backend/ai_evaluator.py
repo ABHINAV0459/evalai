@@ -11,7 +11,7 @@ import logging
 import os
 import secrets
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 import httpx
 from dotenv import load_dotenv
@@ -30,7 +30,7 @@ MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3-flash-prev
 NOT_AVAILABLE = (404, 429, 503)
 
 # The key is sent in a header, never in this address, because addresses show up in error messages.
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:{job}"
 
 # Gemini thinks before it answers, and its thinking uses up this limit too.
 # At 1024 the thinking took most of it and the answer was cut off.
@@ -182,10 +182,18 @@ class AIError(Exception):
     """The AI could not do its job. The message is safe to show to the teacher."""
 
 
+class BrokenPhotoError(AIError):
+    """Google refuses a whole request if it cannot open one of the photos in it."""
+
+
+async def _send(client: httpx.AsyncClient, model: str, job: str, payload: Dict[str, Any]) -> httpx.Response:
+    headers = {"x-goog-api-key": os.environ.get("GEMINI_API_KEY", "").strip()}
+    return await client.post(GEMINI_URL.format(model=model, job=job), headers=headers, json=payload)
+
+
 async def _ask_gemini(instructions: str, parts: List[Dict[str, Any]], reply_shape: Dict[str, Any]) -> Dict[str, Any]:
     """Send one request to Gemini and return its reply. Any problem raises AIError."""
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
+    if not os.environ.get("GEMINI_API_KEY", "").strip():
         raise AIError("The AI key is missing. Add GEMINI_API_KEY to backend/.env and restart the backend.")
 
     payload = {
@@ -202,7 +210,7 @@ async def _ask_gemini(instructions: str, parts: List[Dict[str, Any]], reply_shap
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
             for model in MODELS:
-                response = await client.post(GEMINI_URL.format(model=model), headers={"x-goog-api-key": api_key}, json=payload)
+                response = await _send(client, model, "generateContent", payload)
                 if response.status_code not in NOT_AVAILABLE:
                     break
                 logger.warning("%s is not available (%s)", model, response.status_code)
@@ -222,6 +230,8 @@ async def _ask_gemini(instructions: str, parts: List[Dict[str, Any]], reply_shap
             raise AIError("Google's AI is too busy right now. Please try again in a few minutes.")
         if response.status_code in (401, 403) or "API_KEY_INVALID" in response.text:
             raise AIError("Google did not accept the AI key. Check GEMINI_API_KEY, then restart the server.")
+        if "process input image" in response.text:
+            raise BrokenPhotoError("Google's AI could not open one of the photos.")
         raise AIError(f"Google's AI returned an error ({response.status_code}). Please try again.")
 
     try:
@@ -293,18 +303,43 @@ def _check_draft(points: List[Dict[str, Any]], total_marks: int) -> Any:
     return AIError("The AI's marking scheme did not add up to the question's marks. Try again, or write your own.")
 
 
+async def _keep_tricks_apart(items: List[Any], tricks: List[int], ask: Callable) -> List[Any]:
+    """
+    Send all answers (or photos) of one student to the AI. ask(items) is one request and returns one result per item.
+    A trick in one item must not change the results of the others. So items with a known trick get their own request,
+    and if the AI finds a new trick, the other items are sent again without it.
+    """
+    results: List[Any] = [None for _ in items]
+
+    async def send(positions: List[int]) -> None:
+        for position, result in zip(positions, await ask([items[position] for position in positions])):
+            results[position] = result
+
+    honest = [n for n in range(len(items)) if n not in tricks]
+    await send(tricks)
+    await send(honest)
+    still_honest = [n for n in honest if isinstance(results[n], AIError) or not results[n]["has_trick"]]
+    if len(still_honest) < len(honest):
+        await send(still_honest)
+    return results
+
+
 async def read_photos(photos: List[str]) -> List[Any]:
     """
     Write down what is on photos of handwritten answers, all in one request. Words nobody can read become [unclear].
     Returns one result per photo: its text and whether it has a trick, or an AIError that says why it was not read.
     """
-    results = await _read_together(photos)
-    honest = [n for n, result in enumerate(results) if isinstance(result, AIError) or not result["has_trick"]]
-    if len(honest) < len(photos):
-        # A trick in one photo may have changed how the others were read, so they are read again without it.
-        for n, result in zip(honest, await _read_together([photos[n] for n in honest])):
-            results[n] = result
-    return results
+    return await _keep_tricks_apart(photos, [], _read_together)
+
+
+async def _can_open(photo: str) -> bool:
+    """Ask Google to count a photo. That is free, and Google refuses to count a photo that it cannot open."""
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
+            response = await _send(client, MODELS[0], "countTokens", {"contents": [{"parts": [_photo_part(photo)]}]})
+    except httpx.HTTPError:
+        return True  # not known, so it is read with the others
+    return response.status_code != 400
 
 
 async def _read_together(photos: List[str]) -> List[Any]:
@@ -316,6 +351,15 @@ async def _read_together(photos: List[str]) -> List[Any]:
         parts += [{"text": f"PHOTO {number}"}, _photo_part(photo)]
     try:
         reply = await _ask_gemini(READING_INSTRUCTIONS, parts, READING_REPLY)
+    except BrokenPhotoError as error:
+        # One broken photo must not stop the others. So find the broken ones and read the others without them.
+        good = [n for n, photo in enumerate(photos) if await _can_open(photo)]
+        if len(good) == len(photos):
+            return [error for _ in photos]
+        results: List[Any] = [{"text": "", "has_trick": False} for _ in photos]  # no text: the teacher has to look at the photo
+        for n, result in zip(good, await _read_together([photos[n] for n in good])):
+            results[n] = result
+        return results
     except AIError as error:
         return [error for _ in photos]
 
@@ -339,23 +383,15 @@ async def grade_answers(answers: List[Dict[str, Any]]) -> List[Any]:
     The AI sees only text here. Photos were turned into text by read_photos first.
     Returns one result per answer: its marks and whether it has a trick, or an AIError that says why it was not graded.
     """
-    results: List[Any] = [_no_answer(answer["scheme"]) for answer in answers]  # stays like this if the answer is blank
+    written = [answer for answer in answers if whole_text(answer)]
+    tricks = [n for n, answer in enumerate(written) if has_trick(whole_text(answer))]
+    graded = iter(await _keep_tricks_apart(written, tricks, _grade_together))
+    return [next(graded) if whole_text(answer) else _no_answer(answer["scheme"]) for answer in answers]
 
-    async def grade(positions: List[int]) -> None:
-        for position, result in zip(positions, await _grade_together([answers[position] for position in positions])):
-            results[position] = result
 
-    # A trick in one answer must not change the marks of the others. So answers with a trick get their own request,
-    # and if the AI finds a trick that the server missed, the other answers are graded again without it.
-    written = [n for n, answer in enumerate(answers) if _whole_text(answer)]
-    tricks = [n for n in written if has_trick(_whole_text(answers[n]))]
-    honest = [n for n in written if n not in tricks]
-    await grade(tricks)
-    await grade(honest)
-    still_honest = [n for n in honest if isinstance(results[n], AIError) or not results[n]["has_trick"]]
-    if len(still_honest) < len(honest):
-        await grade(still_honest)
-    return results
+def _random_ids(count: int) -> List[int]:
+    """A random number for each answer. A student cannot know it, so an answer cannot pretend to be another question or a finished result."""
+    return secrets.SystemRandom().sample(range(100_000, 1_000_000), count)
 
 
 async def _grade_together(answers: List[Dict[str, Any]]) -> List[Any]:
@@ -363,8 +399,7 @@ async def _grade_together(answers: List[Dict[str, Any]]) -> List[Any]:
     if not answers:
         return []
     parts = []
-    # A random number for each answer. A student cannot know it, so an answer cannot pretend to be another question or a finished grading.
-    ids = secrets.SystemRandom().sample(range(100_000, 1_000_000), len(answers))
+    ids = _random_ids(len(answers))
     for answer_id, answer in zip(ids, answers):
         # As JSON, a whole answer is one piece of text in quotation marks. It cannot look like something outside of them.
         parts.append({"text": json.dumps({
@@ -384,7 +419,8 @@ async def _grade_together(answers: List[Dict[str, Any]]) -> List[Any]:
     return [_check_marks(reply, answer_id, answer) for answer_id, answer in zip(ids, answers)]
 
 
-def _whole_text(answer: Dict[str, Any]) -> str:
+def whole_text(answer: Dict[str, Any]) -> str:
+    """Everything the student wrote for one question: typed and by hand."""
     return f"{answer['typed_answer']}\n{answer['answer_from_photo']}".strip()
 
 
@@ -422,5 +458,5 @@ def _check_marks(reply: Dict[str, Any], answer_id: int, answer: Dict[str, Any]) 
         "total_score": sum(point["marks_awarded"] for point in breakdown),
         "breakdown": breakdown,
         # Two independent checks, one by the AI and one by the server. One is enough.
-        "has_trick": message not in ("none", "harmless") or has_trick(_whole_text(answer)),
+        "has_trick": message not in ("none", "harmless") or has_trick(whole_text(answer)),
     }
