@@ -1,5 +1,7 @@
 # EvalAI
 
+[![Tests](https://github.com/ABHINAV0459/evalai/actions/workflows/tests.yml/badge.svg)](https://github.com/ABHINAV0459/evalai/actions/workflows/tests.yml)
+
 **Try it: https://evalai-ten.vercel.app** (takes 2 minutes, no sign-up)
 
 EvalAI grades written exam answers with AI, using the teacher's own marking scheme. Students type their answers or photograph their handwriting. AI explains every mark, and the teacher has the last word.
