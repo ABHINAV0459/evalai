@@ -162,7 +162,7 @@
           "typed": "",
           "photo": "meera_2.jpg",
           "ai_read_text": "speed = distance / time\nspeed = 150 / 2.5\nspeed = [unclear] km/h",
-          "review_reason": "Something the AI could not read, or a drawing, could change the marks.",
+          "review_reason": "A word that the AI could not read could change the marks.",
           "breakdown": [
             {
               "criteria": "Uses speed = distance / time",

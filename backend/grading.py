@@ -5,7 +5,7 @@ How an answer becomes a mark: read the photo, grade the text, and let the teache
 
 import re
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -18,11 +18,16 @@ from limits import limit_use
 from models import Evaluation, Exam, StudentSession, Submission
 from schemas import AnswerResult, GradingProblem, MarksUpdate, PhotoResponse, StudentResult, TextUpdate
 from students import minutes_late
+from tricks import has_reader_words
 
 router = APIRouter(tags=["Grading and results (teacher)"])
 
+# Why an answer needs a teacher. With one of these, the AI's mark is only a suggestion.
+TRICK = "This answer seems to contain text that tries to change the marks. Read it before you give any."
+TYPED_READER_WORDS = "The student typed [drawing] or [unclear]. Only the AI that reads photos may write these words, so do not trust them."
 NOTHING_READ = "The AI found no writing it could read in the photo."
-UNCLEAR_WORDS = "Something the AI could not read, or a drawing, could change the marks."
+DRAWING = "This answer has a drawing. The AI cannot judge drawings well, so look at it yourself."
+UNCLEAR_WORDS = "A word that the AI could not read could change the marks."
 
 
 def teacher_submission(submission_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)) -> Submission:
@@ -41,15 +46,30 @@ def photo_text(submission: Submission) -> str:
     return submission.ai_read_text or ""
 
 
-def whole_answer(submission: Submission) -> str:
-    """The text that gets graded: what the student typed, and what was read from the photo."""
-    return "\n\n".join(part for part in (submission.student_answer, photo_text(submission)) if part and part.strip())
+def answer_text(submission: Submission) -> dict:
+    """The text that gets graded: what the student typed, and what was read from the photo. They stay apart, so typed text cannot pretend to be a photo."""
+    return {"typed_answer": submission.student_answer or "", "answer_from_photo": photo_text(submission)}
 
 
 def nothing_read(submission: Submission) -> bool:
     """True if there is a photo, but the AI could not read a single word in it."""
     read = photo_text(submission).replace("[unclear]", "")
     return submission.has_photo and submission.corrected_text is None and not re.search(r"\w", read)
+
+
+def review_reason(submission: Submission, result: dict) -> Optional[str]:
+    """Why a teacher must look at this answer before it gets a final mark. None: no need. The server decides, not the AI."""
+    if result["has_trick"] or submission.review_reason == TRICK:  # found in the text, or already while reading the photo
+        return TRICK
+    if has_reader_words(submission.student_answer or ""):
+        return TYPED_READER_WORDS
+    if nothing_read(submission):
+        return NOTHING_READ
+    if "[drawing" in photo_text(submission).lower():
+        return DRAWING
+    if any(point.get("unclear") for point in result["breakdown"]):
+        return UNCLEAR_WORDS
+    return None
 
 
 async def read_new_photos(db: Session, submissions: List[Submission]) -> dict:
@@ -60,11 +80,12 @@ async def read_new_photos(db: Session, submissions: List[Submission]) -> dict:
     photos = [submission.answer_image_b64 for submission in unread]
     db.commit()  # let go of the database while the AI works. Everything is read again afterwards.
     problems = {}
-    for submission, text in zip(unread, await read_photos(photos)):
-        if isinstance(text, AIError):
-            problems[submission.id] = str(text)
+    for submission, result in zip(unread, await read_photos(photos)):
+        if isinstance(result, AIError):
+            problems[submission.id] = str(result)
         else:
-            submission.ai_read_text = text
+            submission.ai_read_text = result["text"]
+            submission.review_reason = TRICK if result["has_trick"] else None
     db.commit()
     return problems
 
@@ -92,7 +113,7 @@ async def grade_submissions(db: Session, submissions: List[Submission]) -> dict:
             "question_image": submission.question.question_image_b64,
             "total_marks": submission.question.total_marks,
             "scheme": scheme_points(submission.question),
-            "student_answer": whole_answer(submission),
+            **answer_text(submission),
         })
     db.commit()
     results = await grade_answers(answers)
@@ -102,14 +123,11 @@ async def grade_submissions(db: Session, submissions: List[Submission]) -> dict:
             problems[submission.id] = str(result)
         elif scheme_points(submission.question) != answer["scheme"]:
             problems[submission.id] = "The marking scheme was changed during grading. Please grade this answer again."
-        elif whole_answer(submission) != answer["student_answer"]:
+        elif not answer_text(submission).items() <= answer.items():
             problems[submission.id] = "The text was changed during grading. Please grade this answer again."
         elif not submission.evaluation:
             submission.evaluation = Evaluation(total_marks_awarded=result["total_score"], detailed_feedback=result)
-            if nothing_read(submission):
-                submission.review_reason = NOTHING_READ
-            elif any(point.get("unclear") for point in result["breakdown"]):
-                submission.review_reason = UNCLEAR_WORDS
+            submission.review_reason = review_reason(submission, result)
             try:
                 db.commit()
             except IntegrityError:
