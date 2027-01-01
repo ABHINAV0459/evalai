@@ -23,7 +23,8 @@ from tricks import has_reader_words
 router = APIRouter(tags=["Grading and results (teacher)"])
 
 # Why an answer needs a teacher. With one of these, the AI's mark is only a suggestion.
-TRICK = "This answer seems to contain text that tries to change the marks. Read it before you give any."
+TRICK = "Some words in this answer may be meant for the grader. This can happen in honest answers too, so please read it."
+OLD_TRICK = "This answer seems to contain text that tries to change the marks. Read it before you give any."  # answers from before 2 January 2027
 TYPED_READER_WORDS = "The student typed [drawing] or [unclear]. Only the AI that reads photos may write these words, so do not trust them."
 NOTHING_READ = "The AI found no writing it could read in the photo."
 DRAWING = "This answer has a drawing. The AI cannot judge drawings well, so look at it yourself."
@@ -59,7 +60,7 @@ def nothing_read(submission: Submission) -> bool:
 
 def review_reason(submission: Submission, result: dict) -> Optional[str]:
     """Why a teacher must look at this answer before it gets a final mark. None: no need. The server decides, not the AI."""
-    if result["has_trick"] or submission.review_reason == TRICK:  # found in the text, or already while reading the photo
+    if result["has_trick"] or submission.review_reason in (TRICK, OLD_TRICK):  # found in the text, or already while reading the photo
         return TRICK
     if has_reader_words(submission.student_answer or ""):
         return TYPED_READER_WORDS
@@ -196,7 +197,7 @@ def answer_result(submission: Submission) -> AnswerResult:
         has_photo=submission.has_photo,
         ai_read_text=submission.ai_read_text,
         corrected_text=submission.corrected_text,
-        review_reason=submission.review_reason,
+        review_reason=TRICK if submission.review_reason == OLD_TRICK else submission.review_reason,
         marks=submission.marks,
         teacher_marks=submission.teacher_marks,
         ai_marks=evaluation.total_marks_awarded if evaluation else None,
