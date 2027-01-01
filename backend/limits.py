@@ -26,13 +26,13 @@ def limit_use(kind: str):
     most, message = LIMITS[kind]
 
     def check(request: Request, db: Session = Depends(get_db)) -> None:
-        # Online, the hosting site puts the visitor's address in this header.
-        address = request.headers.get("x-forwarded-for", request.client.host).split(",")[0].strip()
-        if address in OWN_LAPTOP:
+        # Online, the hosting site puts the visitor's address in this header. On your own laptop there is no such header.
+        online_address = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        if not online_address and request.client.host in OWN_LAPTOP:
             return  # no limits while developing
 
         db.query(VisitorUse).filter(VisitorUse.used_at < datetime.utcnow() - timedelta(days=1)).delete()
-        visitor = hashlib.sha256(f"{date.today()} {address}".encode()).hexdigest()
+        visitor = hashlib.sha256(f"{date.today()} {online_address or request.client.host}".encode()).hexdigest()
         allowed = db.query(VisitorUse).filter(VisitorUse.visitor == visitor, VisitorUse.kind == kind).count() < most
         if allowed:
             db.add(VisitorUse(visitor=visitor, kind=kind))

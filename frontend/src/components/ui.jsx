@@ -42,6 +42,8 @@ export function Badge({ tone = 'plain', children }) {
   return <span className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-sm font-semibold ${BADGE_TONES[tone]}`}>{children}</span>;
 }
 
+const MAX_TEXT = 20_000; // characters in one text box, about 8 full pages. The server has the same limit.
+
 export const inputClass = 'block w-full rounded-md border border-line-strong bg-white px-3 py-2.5 placeholder:text-muted/80 disabled:bg-paper disabled:text-ink';
 
 /* A label, an optional hint and an input box that belong together. */
@@ -51,7 +53,7 @@ export function Field({ label, hint, as: Input = 'input', className = '', ...pro
     <div className={className}>
       <label htmlFor={id} className="mb-1.5 block font-semibold">{label}</label>
       {hint && <p id={`${id}-hint`} className="-mt-1 mb-1.5 text-sm text-muted">{hint}</p>}
-      <Input id={id} aria-describedby={hint ? `${id}-hint` : undefined} className={inputClass} {...props} />
+      <Input id={id} aria-describedby={hint ? `${id}-hint` : undefined} maxLength={MAX_TEXT} className={inputClass} {...props} />
     </div>
   );
 }

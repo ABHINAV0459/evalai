@@ -8,6 +8,11 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
+# The website never sends more than this. These limits stop somebody from filling the free database or using up the AI.
+MAX_TEXT = 20_000  # characters, about 8 full pages
+MAX_PHOTO = 2_000_000  # characters of photo data, about 1.5 MB
+MAX_QUESTIONS = 50
+
 
 # ──────────────────────────────────────────────
 # Request Schemas
@@ -20,8 +25,8 @@ class RubricItemCreate(BaseModel):
 
 
 class QuestionCreate(BaseModel):
-    question_text: str = Field(default="", min_length=0)
-    question_image_b64: Optional[str] = None  # base64-encoded question paper image
+    question_text: str = Field(default="", max_length=MAX_TEXT)
+    question_image_b64: Optional[str] = Field(default=None, max_length=MAX_PHOTO)  # base64-encoded question paper image
     total_marks: int = Field(..., ge=1, le=500)
     rubric_items: List[RubricItemCreate] = []  # empty: AI will draft the marking scheme
 
@@ -29,7 +34,7 @@ class QuestionCreate(BaseModel):
 class ExamCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     duration_minutes: int = Field(default=120, ge=1, le=480)
-    questions: List[QuestionCreate] = Field(..., min_length=1)
+    questions: List[QuestionCreate] = Field(..., min_length=1, max_length=MAX_QUESTIONS)
 
 
 class StudentJoinRequest(BaseModel):
@@ -38,8 +43,8 @@ class StudentJoinRequest(BaseModel):
 
 class AnswerCreate(BaseModel):
     question_id: int
-    student_answer: str = ""
-    answer_image_b64: Optional[str] = None  # base64-encoded handwritten answer photo
+    student_answer: str = Field(default="", max_length=MAX_TEXT)
+    answer_image_b64: Optional[str] = Field(default=None, max_length=MAX_PHOTO)  # base64-encoded handwritten answer photo
 
 
 class SubmitExamRequest(BaseModel):
@@ -138,7 +143,7 @@ class MarksUpdate(BaseModel):
 
 
 class TextUpdate(BaseModel):
-    text: str
+    text: str = Field(..., max_length=MAX_TEXT)
 
 
 class PhotoResponse(BaseModel):
