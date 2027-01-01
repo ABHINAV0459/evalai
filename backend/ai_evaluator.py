@@ -118,8 +118,16 @@ def _parse_reply(reply: Dict[str, Any], total_marks: int) -> Dict[str, Any]:
 
     text = "".join(part.get("text", "") for part in candidates[0]["content"]["parts"])
     breakdown = json.loads(text)["breakdown"]
-    total = sum(item["marks_awarded"] for item in breakdown)
-    return {"total_score": max(0, min(total_marks, total)), "breakdown": breakdown}
+
+    # If the criteria do not add up to the question's marks (or there are none), the total would be wrong.
+    if sum(item["max_marks"] for item in breakdown) != total_marks:
+        raise GradingError("The AI's marking scheme did not add up to the question's marks. Please try again.")
+
+    # A criterion can never get less than 0 or more than its own maximum. The same goes for the total.
+    for item in breakdown:
+        item["marks_awarded"] = max(0, min(item["marks_awarded"], item["max_marks"]))
+    total = min(total_marks, sum(item["marks_awarded"] for item in breakdown))
+    return {"total_score": total, "breakdown": breakdown}
 
 
 async def evaluate_answer(question_text: str, total_marks: int, student_answer: str, question_image: str = None, student_image: str = None) -> Dict[str, Any]:
