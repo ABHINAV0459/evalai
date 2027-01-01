@@ -41,8 +41,10 @@ export default function App() {
     setNotSaved(!saveInBrowser('evalai_my_exams', exams));
     setMyExams(exams);
   };
-  const addExam = ({ title, link_uuid, teacher_key }, draftError) => {
+  const addExam = ({ title, link_uuid, teacher_key }) => {
     saveExams([{ title, link_uuid, teacher_key }, ...loadSaved('evalai_my_exams', [])]);
+  };
+  const openExam = ({ link_uuid }, draftError) => {
     setDraftErrors((all) => ({ ...all, [link_uuid]: draftError }));
     window.location.hash = `/teacher/${link_uuid}`;
   };
@@ -56,7 +58,7 @@ export default function App() {
 
   if (page === 'home') return <HomePage onDemo={addDemo} />;
   if (page === 'student') return <StudentPage key={examUuid} examUuid={examUuid} isOwnExam={myExams.some((exam) => exam.link_uuid === examUuid)} />;
-  if (page === 'create') return <CreateExamPage onCreated={addExam} />;
+  if (page === 'create') return <CreateExamPage onSaved={addExam} onReady={openExam} />;
   if (page === 'teacher') return <TeacherPage exams={myExams} />;
 
   const exam = myExams.find((each) => each.link_uuid === examUuid);
