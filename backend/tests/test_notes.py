@@ -3,12 +3,13 @@
 import pytest
 
 from ai_evaluator import GRADING_INSTRUCTIONS
+from conftest import photo
 
 NOTES = "Cut 1 mark if the unit is missing\n\nAdd 1 mark for two ways to solve it"
 
 
 def note_change(note_number, marks):
-    return lambda answer, reply: reply.update(changes=[{"note_number": note_number, "reason": "The unit is missing.", "unclear": False, "marks": marks}])
+    return lambda answer, reply: reply.update(changes=[{"note_number": note_number, "reason": "The unit is missing.", "marks": marks}])
 
 
 def test_without_notes_the_ai_gets_the_same_request_as_before(school, ai):
@@ -41,6 +42,13 @@ def test_a_note_that_the_teacher_did_not_write_does_not_count(school, ai):
     assert answer["marks"] is None
     assert answer["ai_marks"] == 5
     assert answer["review_reason"].startswith("The AI used a note that you did not write.")
+
+
+def test_a_note_cuts_no_marks_for_good_if_a_word_is_unreadable(school, ai):
+    ai.photo_text = "60 [unclear]"  # maybe this is the unit
+    ai.change = note_change(1, -1)
+    [answer] = school.grade(photo(), notes=NOTES)
+    assert (answer["marks"], answer["ai_marks"]) == (None, 4)
 
 
 def test_a_note_cannot_switch_off_the_trick_check(school):
