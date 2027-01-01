@@ -26,7 +26,12 @@ export function removeSaved(key) {
   }
 }
 
-/* Do something in only one tab at a time. If two tabs start at the same moment, the second one waits for the first. */
+/* Do something in only one tab at a time. If two tabs start at the same moment, the second one waits for the first,
+   and half a second longer: on a busy computer, what the first one saved needs a moment to reach the other tabs. */
 export function oneTabAtATime(name, action) {
-  return navigator.locks ? navigator.locks.request(name, action) : action(); // very old browsers do not have locks
+  if (!navigator.locks) return action(); // very old browsers do not have locks
+  return navigator.locks.request(name, async () => {
+    await action();
+    await new Promise((done) => setTimeout(done, 500));
+  });
 }
