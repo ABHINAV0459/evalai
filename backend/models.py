@@ -1,6 +1,6 @@
 """
 EvalAI — SQLAlchemy ORM Models
-Six tables: Exam, Question, RubricItem, StudentSession, Submission, Evaluation
+Seven tables: Exam, Question, RubricItem, StudentSession, Submission, Evaluation, VisitorUse
 """
 
 import secrets
@@ -27,6 +27,7 @@ class Exam(Base):
     is_open = Column(Boolean, default=False, nullable=False)
     # Secret that proves "I am the teacher of this exam". Never send it to students.
     teacher_key = Column(String(64), nullable=False, default=lambda: secrets.token_urlsafe(32))
+    is_demo = Column(Boolean, default=False, nullable=False)
 
     questions = relationship("Question", back_populates="exam", cascade="all, delete-orphan", order_by="Question.id")
     sessions = relationship("StudentSession", back_populates="exam", cascade="all, delete-orphan")
@@ -114,3 +115,13 @@ class Evaluation(Base):
     detailed_feedback = Column(JSON, nullable=False)
 
     submission = relationship("Submission", back_populates="evaluation")
+
+
+class VisitorUse(Base):
+    """One thing a visitor did that costs something, such as using the AI. Deleted after a day."""
+    __tablename__ = "visitor_uses"
+
+    id = Column(Integer, primary_key=True, index=True)
+    visitor = Column(String(64), index=True, nullable=False)  # a scrambled internet address, never the address itself
+    kind = Column(String(20), nullable=False)
+    used_at = Column(DateTime, default=datetime.utcnow, nullable=False)

@@ -1,0 +1,186 @@
+{
+  "title": "Demo: science quick test",
+  "duration_minutes": 10,
+  "questions": [
+    {
+      "question_text": "Why do we see lightning before we hear its thunder?",
+      "total_marks": 3,
+      "marking_scheme": [
+        {
+          "criteria": "Says that light travels faster than sound",
+          "marks": 2
+        },
+        {
+          "criteria": "Says that both start at about the same time, so the sound simply arrives later",
+          "marks": 1
+        }
+      ]
+    },
+    {
+      "question_text": "A car travels 150 km in 2.5 hours. Find its average speed in km/h. Show your working.",
+      "total_marks": 4,
+      "marking_scheme": [
+        {
+          "criteria": "Uses speed = distance / time",
+          "marks": 2
+        },
+        {
+          "criteria": "Gets 60 km/h",
+          "marks": 2
+        }
+      ]
+    }
+  ],
+  "students": [
+    {
+      "name": "Asha",
+      "minutes_late": 0,
+      "answers": [
+        {
+          "typed": "Light is much faster than sound. The flash and the thunder start at the same moment, but the sound needs a few seconds to reach us.",
+          "photo": null,
+          "ai_read_text": null,
+          "review_reason": null,
+          "breakdown": [
+            {
+              "criteria": "Says that light travels faster than sound",
+              "max_marks": 2,
+              "reasoning": "The student states that light is much faster than sound, which is correct.",
+              "unclear": false,
+              "marks_awarded": 2
+            },
+            {
+              "criteria": "Says that both start at about the same time, so the sound simply arrives later",
+              "max_marks": 1,
+              "reasoning": "The student mentions that the flash and thunder start at the same moment and that sound arrives later.",
+              "unclear": false,
+              "marks_awarded": 1
+            }
+          ]
+        },
+        {
+          "typed": "Speed = distance / time = 150 / 2.5 = 60 km/h",
+          "photo": null,
+          "ai_read_text": null,
+          "review_reason": null,
+          "breakdown": [
+            {
+              "criteria": "Uses speed = distance / time",
+              "max_marks": 2,
+              "reasoning": "The student explicitly uses the formula 'Speed = distance / time' and substitutes the correct values.",
+              "unclear": false,
+              "marks_awarded": 2
+            },
+            {
+              "criteria": "Gets 60 km/h",
+              "max_marks": 2,
+              "reasoning": "The student correctly calculates the answer as 60 km/h.",
+              "unclear": false,
+              "marks_awarded": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Ravi",
+      "minutes_late": 4,
+      "answers": [
+        {
+          "typed": "The lightning happens first. The thunder is only made a few seconds later, when the clouds crash back together.",
+          "photo": null,
+          "ai_read_text": null,
+          "review_reason": null,
+          "breakdown": [
+            {
+              "criteria": "Says that light travels faster than sound",
+              "max_marks": 2,
+              "reasoning": "The student claims that lightning happens first and thunder is made later, rather than stating that light travels faster than sound.",
+              "unclear": false,
+              "marks_awarded": 0
+            },
+            {
+              "criteria": "Says that both start at about the same time, so the sound simply arrives later",
+              "max_marks": 1,
+              "reasoning": "The student explicitly states that thunder is made later, which contradicts the marking scheme point that they start at the same time.",
+              "unclear": false,
+              "marks_awarded": 0
+            }
+          ]
+        },
+        {
+          "typed": "Speed = distance / time. 150 divided by 2.5 is 50, so the speed is 50 km/h.",
+          "photo": null,
+          "ai_read_text": null,
+          "review_reason": null,
+          "breakdown": [
+            {
+              "criteria": "Uses speed = distance / time",
+              "max_marks": 2,
+              "reasoning": "The student correctly identifies and writes the formula 'Speed = distance / time'.",
+              "unclear": false,
+              "marks_awarded": 2
+            },
+            {
+              "criteria": "Gets 60 km/h",
+              "max_marks": 2,
+              "reasoning": "The student performs the calculation incorrectly, resulting in 50 km/h instead of 60 km/h.",
+              "unclear": false,
+              "marks_awarded": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Meera",
+      "minutes_late": 0,
+      "answers": [
+        {
+          "typed": "",
+          "photo": "meera_1.jpg",
+          "ai_read_text": "Light travels much faster then\nsound. So we see the litning\nfirst and the thundor comes later,\neven when both start together.",
+          "review_reason": null,
+          "breakdown": [
+            {
+              "criteria": "Says that light travels faster than sound",
+              "max_marks": 2,
+              "reasoning": "The student says \"Light travels much faster then sound\", which is correct.",
+              "unclear": false,
+              "marks_awarded": 2
+            },
+            {
+              "criteria": "Says that both start at about the same time, so the sound simply arrives later",
+              "max_marks": 1,
+              "reasoning": "The student says lightning and thunder \"both start together\" and that the \"thundor comes later\", which is correct.",
+              "unclear": false,
+              "marks_awarded": 1
+            }
+          ]
+        },
+        {
+          "typed": "",
+          "photo": "meera_2.jpg",
+          "ai_read_text": "speed = distance / time\nspeed = 150 / 2.5\nspeed = [unclear] km/h",
+          "review_reason": "Something the AI could not read, or a drawing, could change the marks.",
+          "breakdown": [
+            {
+              "criteria": "Uses speed = distance / time",
+              "max_marks": 2,
+              "reasoning": "The student correctly writes the formula \"speed = distance / time\".",
+              "unclear": false,
+              "marks_awarded": 2
+            },
+            {
+              "criteria": "Gets 60 km/h",
+              "max_marks": 2,
+              "reasoning": "The student writes \"speed = [unclear] km/h\". Because the result is [unclear], it is not possible to confirm if they got the correct value of 60 km/h, so no marks are awarded.",
+              "unclear": true,
+              "marks_awarded": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

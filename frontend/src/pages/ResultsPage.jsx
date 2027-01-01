@@ -57,6 +57,7 @@ export function ResultsPage({ exam: { link_uuid, teacher_key } }) {
 
   return (
     <Page title={exam.title} intro={students.length > 0 && `${submitted} of ${count(students.length, 'student', 'students')} submitted. ${toReview > 0 ? `${count(toReview, 'answer needs', 'answers need')} your review.` : ''}`}>
+      {exam.is_demo && <DemoGuide studentLink={`#/exam/${link_uuid}/join`} />}
       {loadError && <Notice tone="error">The latest results could not be loaded. {loadError}</Notice>}
       {students.length === 0 ? (
         <Sheet className="py-12 text-center">
@@ -84,6 +85,24 @@ export function ResultsPage({ exam: { link_uuid, teacher_key } }) {
         </>
       )}
     </Page>
+  );
+}
+
+/* Shown only in the demo: what to try in two minutes. */
+function DemoGuide({ studentLink }) {
+  return (
+    <Sheet className="border-brand/40" aria-label="About this demo">
+      <h2 className="text-xl">Try it in 2 minutes</h2>
+      <ol className="mt-3 list-decimal space-y-1 pl-5 marker:font-bold">
+        <li><strong>Open Meera.</strong> AI could not read a number in the photo, so it asks you. Correct the text or set the mark.</li>
+        <li><strong>Take the exam yourself.</strong> It has 2 short questions. Answer one of them wrong on purpose.</li>
+        <li><strong>Come back here</strong> and let AI grade your answers.</li>
+      </ol>
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <ButtonLink href={studentLink}>Take the exam as a student</ButtonLink>
+        <p className="text-sm text-muted">These students are made up, and only you can see this copy. Don’t enter personal details.</p>
+      </div>
+    </Sheet>
   );
 }
 

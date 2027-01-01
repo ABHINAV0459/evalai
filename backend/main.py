@@ -37,6 +37,8 @@ from schemas import (
     GradingProblem,
 )
 from ai_evaluator import AIError, draft_schemes, grade_answers, read_photos
+from demo import create_demo
+from limits import limit_use
 
 # ──────────────────────────────────────────────
 # Initialize database tables
@@ -139,11 +141,18 @@ def exam_response(db: Session, exam: Exam) -> ExamResponse:
         created_at=exam.created_at,
         link_uuid=exam.link_uuid,
         is_open=exam.is_open,
+        is_demo=exam.is_demo,
         questions=[question_response(db, question) for question in exam.questions],
     )
 
 
-@app.post("/exam/create", response_model=ExamCreateResponse)
+@app.post("/demo", response_model=ExamCreateResponse, dependencies=[Depends(limit_use("demo"))])
+def start_demo(db: Session = Depends(get_db)):
+    """Give a visitor their own private demo exam, with made-up students that are already graded."""
+    return create_demo(db)
+
+
+@app.post("/exam/create", response_model=ExamCreateResponse, dependencies=[Depends(limit_use("exam"))])
 def create_exam(exam_data: ExamCreate, db: Session = Depends(get_db)):
     """Create an exam. Questions may come without a marking scheme: AI can draft it next."""
     exam = Exam(title=exam_data.title, duration_minutes=exam_data.duration_minutes)
@@ -159,16 +168,10 @@ def create_exam(exam_data: ExamCreate, db: Session = Depends(get_db)):
     db.add(exam)
     db.commit()
 
-    return ExamCreateResponse(
-        id=exam.id,
-        title=exam.title,
-        link_uuid=exam.link_uuid,
-        teacher_key=exam.teacher_key,
-        message="Exam created successfully",
-    )
+    return exam
 
 
-@app.post("/exam/{link_uuid}/draft-schemes", response_model=ExamResponse)
+@app.post("/exam/{link_uuid}/draft-schemes", response_model=ExamResponse, dependencies=[Depends(limit_use("ai"))])
 async def draft_missing_schemes(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
     """AI writes one marking scheme for each question that has none. The teacher can edit it afterwards."""
     missing = [question for question in exam.questions if not question.rubric_items]
@@ -276,6 +279,7 @@ def get_exam_info(link_uuid: str, db: Session = Depends(get_db)):
         question_count=len(exam.questions),
         total_marks=sum(question.total_marks for question in exam.questions),
         is_open=exam.is_open,
+        is_demo=exam.is_demo,
     )
 
 
@@ -458,7 +462,7 @@ async def grade_submissions(db: Session, submissions: List[Submission]) -> dict:
     return problems
 
 
-@app.post("/evaluate/{submission_id}", response_model=AnswerResult)
+@app.post("/evaluate/{submission_id}", response_model=AnswerResult, dependencies=[Depends(limit_use("ai"))])
 async def evaluate_submission(submission: Submission = Depends(teacher_submission), db: Session = Depends(get_db)):
     """Grade one answer with AI. An answer that already has marks is not graded again."""
     if not submission.evaluation:
@@ -468,7 +472,7 @@ async def evaluate_submission(submission: Submission = Depends(teacher_submissio
     return answer_result(submission)
 
 
-@app.post("/evaluate/batch/{session_id}", response_model=List[GradingProblem])
+@app.post("/evaluate/batch/{session_id}", response_model=List[GradingProblem], dependencies=[Depends(limit_use("ai"))])
 async def evaluate_session_batch(session_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)):
     """Grade all of one student's ungraded answers. Returns the ones that failed. They do not stop the others."""
     session = db.query(StudentSession).filter(StudentSession.id == session_id).first()

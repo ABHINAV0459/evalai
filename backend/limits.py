@@ -1,0 +1,43 @@
+"""
+EvalAI — Limits for visitors
+The AI is free but has a daily limit, and the free database is small. So every visitor gets a fair share per day.
+"""
+
+import hashlib
+from datetime import date, datetime, timedelta
+
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from database import get_db
+from models import VisitorUse
+
+# What is counted: (times per visitor per day, message at the limit)
+LIMITS = {
+    "ai": (20, "You have reached today's AI limit for visitors. Please try again later. You can still set marks yourself."),
+    "demo": (10, "You have started the demo many times today. Please try again later."),
+    "exam": (20, "You have created many exams today. Please try again later."),
+}
+OWN_LAPTOP = ("127.0.0.1", "::1")
+
+
+def limit_use(kind: str):
+    """Put this on a route that costs something. It stops a visitor who did this too often in the last 24 hours."""
+    most, message = LIMITS[kind]
+
+    def check(request: Request, db: Session = Depends(get_db)) -> None:
+        # Online, the hosting site puts the visitor's address in this header.
+        address = request.headers.get("x-forwarded-for", request.client.host).split(",")[0].strip()
+        if address in OWN_LAPTOP:
+            return  # no limits while developing
+
+        db.query(VisitorUse).filter(VisitorUse.used_at < datetime.utcnow() - timedelta(days=1)).delete()
+        visitor = hashlib.sha256(f"{date.today()} {address}".encode()).hexdigest()
+        allowed = db.query(VisitorUse).filter(VisitorUse.visitor == visitor, VisitorUse.kind == kind).count() < most
+        if allowed:
+            db.add(VisitorUse(visitor=visitor, kind=kind))
+        db.commit()
+        if not allowed:
+            raise HTTPException(status_code=429, detail=message)
+
+    return check

@@ -4,6 +4,7 @@ import { ButtonLink, Notice } from './components/ui';
 import { loadSaved, saveInBrowser } from './lib/storage';
 import { CreateExamPage } from './pages/CreateExamPage';
 import { ExamPage } from './pages/ExamPage';
+import { HomePage } from './pages/HomePage';
 import { ResultsPage } from './pages/ResultsPage';
 import { StudentPage } from './pages/StudentPage';
 import { TeacherPage } from './pages/TeacherPage';
@@ -16,7 +17,8 @@ function readAddress() {
   if (address === '/teacher/new') return { page: 'create' };
   const teacher = address.match(/^\/teacher\/([^/]+)(\/results)?$/);
   if (teacher) return { page: teacher[2] ? 'results' : 'exam', examUuid: teacher[1] };
-  return { page: 'teacher' };
+  if (address === '/teacher') return { page: 'teacher' };
+  return { page: 'home' };
 }
 
 export default function App() {
@@ -35,15 +37,25 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleAddressChange);
   }, []);
 
-  const addExam = ({ title, link_uuid, teacher_key }, draftError) => {
-    const exams = [{ title, link_uuid, teacher_key }, ...loadSaved('evalai_my_exams', [])];
+  const saveExams = (exams) => {
     setNotSaved(!saveInBrowser('evalai_my_exams', exams));
     setMyExams(exams);
+  };
+  const addExam = ({ title, link_uuid, teacher_key }, draftError) => {
+    saveExams([{ title, link_uuid, teacher_key }, ...loadSaved('evalai_my_exams', [])]);
     setDraftErrors((all) => ({ ...all, [link_uuid]: draftError }));
     window.location.hash = `/teacher/${link_uuid}`;
   };
 
-  if (page === 'student') return <StudentPage key={examUuid} examUuid={examUuid} />;
+  /* Each click on "Try the demo" starts with a fresh demo exam. The old one leaves the list. */
+  const addDemo = ({ title, link_uuid, teacher_key }) => {
+    const others = loadSaved('evalai_my_exams', []).filter((exam) => !exam.is_demo);
+    saveExams([{ title, link_uuid, teacher_key, is_demo: true }, ...others]);
+    window.location.hash = `/teacher/${link_uuid}/results`;
+  };
+
+  if (page === 'home') return <HomePage onDemo={addDemo} />;
+  if (page === 'student') return <StudentPage key={examUuid} examUuid={examUuid} isOwnExam={myExams.some((exam) => exam.link_uuid === examUuid)} />;
   if (page === 'create') return <CreateExamPage onCreated={addExam} />;
   if (page === 'teacher') return <TeacherPage exams={myExams} />;
 

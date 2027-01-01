@@ -85,6 +85,7 @@ class ExamResponse(BaseModel):
     created_at: datetime
     link_uuid: str
     is_open: bool
+    is_demo: bool
     questions: List[QuestionResponse] = []
 
     class Config:
@@ -92,11 +93,12 @@ class ExamResponse(BaseModel):
 
 
 class ExamCreateResponse(BaseModel):
-    id: int
     title: str
     link_uuid: str
     teacher_key: str  # sent only once, to the browser that created the exam
-    message: str
+
+    class Config:
+        from_attributes = True
 
 
 class ExamStatusResponse(BaseModel):
@@ -110,6 +112,7 @@ class ExamInfo(BaseModel):
     question_count: int
     total_marks: int
     is_open: bool
+    is_demo: bool
 
 
 class SessionResponse(BaseModel):

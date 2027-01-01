@@ -77,7 +77,7 @@ export function ExamRoom({ session, onSubmitted }) {
 
   const header = (
     <header className="sticky top-0 z-10 border-b border-line bg-white">
-      <div className="mx-auto max-w-4xl px-4 py-3 sm:px-6">
+      <div className="mx-auto max-w-5xl px-4 py-3 sm:px-6">
         <div className="flex items-baseline justify-between gap-4">
           <p className="truncate font-semibold">{session.exam_title}</p>
           <p role="timer" className={`shrink-0 text-lg font-bold tabular-nums ${secondsLeft <= 300 ? 'text-red-ink' : ''}`}>
