@@ -184,6 +184,8 @@ async def _ask_gemini(instructions: str, parts: List[Dict[str, Any]], reply_shap
             raise AIError("The free AI limit has been reached. Please try again in a minute.")
         if response.status_code == 503:
             raise AIError("Google's AI is too busy right now. Please try again in a few minutes.")
+        if response.status_code in (401, 403) or "API_KEY_INVALID" in response.text:
+            raise AIError("Google did not accept the AI key. Check GEMINI_API_KEY, then restart the server.")
         raise AIError(f"Google's AI returned an error ({response.status_code}). Please try again.")
 
     try:

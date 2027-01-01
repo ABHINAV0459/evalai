@@ -8,6 +8,9 @@
 # Local backups
 _backup*/
 
+# Photos of real handwriting, only for testing
+test_photos/
+
 # Generated files
 __pycache__/
 venv/
