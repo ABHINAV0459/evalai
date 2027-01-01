@@ -21,7 +21,7 @@ from schemas import (
     PublishResponse,
     StudentJoinRequest,
     SessionResponse,
-    SubmitAnswerRequest,
+    SubmitExamRequest,
     SubmitResponse,
     EvaluationResponse,
     ExamResultsResponse,
@@ -208,11 +208,10 @@ def student_join(link_uuid: str, req: StudentJoinRequest, db: Session = Depends(
 
 
 @app.post("/student/submit", response_model=SubmitResponse)
-def student_submit(req: SubmitAnswerRequest, db: Session = Depends(get_db)):
+def student_submit(req: SubmitExamRequest, db: Session = Depends(get_db)):
     """
-    Submit a student's answer for one question.
-    Supports multi-question exams: accepts submissions per-question
-    and marks session complete only when all questions are answered.
+    Hand in the whole exam, with all the answers together.
+    This works only once. After it, no answer can be added or changed.
     """
     session = (
         db.query(StudentSession)
@@ -222,41 +221,31 @@ def student_submit(req: SubmitAnswerRequest, db: Session = Depends(get_db)):
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
+    questions = session.exam.questions
+    answers = {answer.question_id: answer for answer in req.answers}
+    if not answers.keys() <= {question.id for question in questions}:
+        raise HTTPException(status_code=400, detail="One of the answers is for a question that is not in this exam.")
+
+    # Mark the exam as handed in first. If two requests arrive together, only one of them gets through.
     now = datetime.utcnow()
     is_auto = now > session.auto_submit_at
-
-    # Upsert submission for this question
-    submission = (
-        db.query(Submission)
-        .filter(
-            Submission.session_id == session.id,
-            Submission.question_id == req.question_id,
-        )
-        .first()
+    handed_in = (
+        db.query(StudentSession)
+        .filter(StudentSession.id == session.id, StudentSession.is_completed.is_(False))
+        .update({"is_completed": True, "submitted_at": now})
     )
+    if not handed_in:
+        raise HTTPException(status_code=409, detail="You have already submitted this exam. Your answers cannot be changed.")
 
-    if submission:
-        submission.student_answer = req.student_answer
-        submission.answer_image_b64 = req.answer_image_b64
-    else:
-        submission = Submission(
+    # A question the student skipped is saved as a blank answer, so the teacher still sees it.
+    for question in questions:
+        answer = answers.get(question.id)
+        db.add(Submission(
             session_id=session.id,
-            question_id=req.question_id,
-            student_answer=req.student_answer,
-            answer_image_b64=req.answer_image_b64,
-        )
-        db.add(submission)
-
-    # Check if all questions now have submissions
-    exam = session.exam
-    total_questions = len(exam.questions)
-    db.flush()
-    submitted_count = db.query(Submission).filter(Submission.session_id == session.id).count()
-
-    session.submitted_at = now
-    if submitted_count >= total_questions:
-        session.is_completed = True
-
+            question_id=question.id,
+            student_answer=answer.student_answer if answer else "",
+            answer_image_b64=answer.answer_image_b64 if answer else None,
+        ))
     db.commit()
 
     return SubmitResponse(

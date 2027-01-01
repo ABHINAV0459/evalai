@@ -693,35 +693,28 @@ function ExamRoom({ session }) {
   };
 
   const handleSubmit = async () => {
+    const blank = answers.filter(a => !a.text.trim() && !a.imageB64).length;
+    const warning = blank > 0 ? `${blank} of ${answers.length} questions have no answer. ` : '';
+    if (!window.confirm(`${warning}Submit now? You cannot change your answers after this.`)) return;
+
     setSubmitting(true);
     try {
-      // Submit each question's answer sequentially
-      for (let i = 0; i < session.questions.length; i++) {
-        const q = session.questions[i];
-        const a = answers[i];
-        const rawB64 = a.imageB64 ? (a.imageB64.includes(',') ? a.imageB64.split(',')[1] : a.imageB64) : null;
-
-        const res = await fetch(`${API_URL}/student/submit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            session_token: session.session_token,
+      await callApi('/student/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session_token: session.session_token,
+          answers: session.questions.map((q, i) => ({
             question_id: q.id,
-            student_answer: a.text,
-            answer_image_b64: rawB64,
-          })
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          // If "already submitted", that's fine for subsequent questions
-          if (!errData.detail?.includes('already submitted')) {
-            throw new Error(errData.detail || 'Submission failed');
-          }
-        }
-      }
+            student_answer: answers[i].text,
+            answer_image_b64: answers[i].imageB64 ? answers[i].imageB64.split(',')[1] : null,
+          })),
+        }),
+      });
       setSubmitted(true);
-    } catch(err) {
+    } catch (err) {
       alert(err.message);
+      if (err.status === 409) setSubmitted(true); // already handed in earlier
     } finally {
       setSubmitting(false);
     }

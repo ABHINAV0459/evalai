@@ -35,11 +35,15 @@ class StudentJoinRequest(BaseModel):
     student_name: str = Field(..., min_length=1, max_length=255)
 
 
-class SubmitAnswerRequest(BaseModel):
-    session_token: str
+class AnswerCreate(BaseModel):
     question_id: int
     student_answer: str = ""
     answer_image_b64: Optional[str] = None  # base64-encoded handwritten answer photo
+
+
+class SubmitExamRequest(BaseModel):
+    session_token: str
+    answers: List[AnswerCreate]
 
 
 # ──────────────────────────────────────────────
