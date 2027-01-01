@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { Page, SiteHeader } from '../components/Page';
 import { Button, ButtonLink, Field, Loading, Notice, Sheet } from '../components/ui';
 import { callApi } from '../lib/api';
-import { loadSaved, removeSaved, saveInBrowser } from '../lib/storage';
+import { loadSaved, oneTabAtATime, removeSaved, saveInBrowser } from '../lib/storage';
 import { useAction } from '../lib/useAction';
+import { useOtherTabs } from '../lib/useOtherTabs';
 import { ExamRoom } from './ExamRoom';
 
 const header = <SiteHeader forStudent />;
@@ -32,11 +33,24 @@ export function StudentPage({ examUuid, isOwnExam }) {
       });
   }, [token, session, tokenKey]);
 
-  const start = (newSession) => {
+  /* If another tab of this browser has started the exam, this tab opens the same one. So a student has only one entry. */
+  const openStartedExam = () => {
+    const started = loadSaved(tokenKey, null);
+    if (started && started !== token) {
+      setToken(started);
+      setSession(null);
+    }
+    return started !== null;
+  };
+  useOtherTabs(openStartedExam);
+
+  const start = (name) => oneTabAtATime(tokenKey, async () => {
+    if (openStartedExam()) return;
+    const newSession = await callApi(`/student/join/${examUuid}`, { method: 'POST', body: { student_name: name } });
     saveInBrowser(tokenKey, newSession.session_token);
     setToken(newSession.session_token);
     setSession(newSession);
-  };
+  });
   const startOver = () => {
     removeSaved(tokenKey);
     setToken(null);
@@ -72,7 +86,7 @@ function StartPage({ examUuid, onStart }) {
 
   const start = (e) => {
     e.preventDefault();
-    run('start', async () => onStart(await callApi(`/student/join/${examUuid}`, { method: 'POST', body: { student_name: name.trim() } })));
+    run('start', () => onStart(name.trim()));
   };
 
   return (
@@ -105,11 +119,17 @@ function StartPage({ examUuid, onStart }) {
   );
 }
 
+/* handed_in_by: 'other tab' if another tab submitted this exam, or 'other answers' if this tab was too late with different answers. */
 function SubmittedPage({ session, onAnotherStudent, resultsLink }) {
+  const { handed_in_by: by, student_name: name, exam_title: exam } = session;
   return (
-    <Page header={header} title="Your answers are submitted">
+    <Page header={header} title={by === 'other answers' ? 'This exam was already handed in' : by === 'other tab' ? 'You submitted this exam in another tab' : 'Your answers are submitted'}>
       <Sheet className="max-w-xl space-y-4">
-        <p>{session.student_name}, your teacher now has your answers for “{session.exam_title}”. You can close this page.</p>
+        {!by && <p>{name}, your teacher now has your answers for “{exam}”. You can close this page.</p>}
+        {by === 'other tab' && <p>{name}, your teacher now has the answers for “{exam}” that were saved when you submitted. Anything you changed here after that was not added. You can close this page.</p>}
+        {by === 'other answers' && (
+          <Notice tone="warning">{name}, “{exam}” was handed in before, probably from another tab. Your teacher has those answers. The answers in this tab were different, and they were not added. If something important is missing, tell your teacher.</Notice>
+        )}
         {session.minutes_late > 0 && (
           <Notice tone="warning">You submitted {session.minutes_late} {session.minutes_late === 1 ? 'minute' : 'minutes'} after the time limit. Your answers are saved and marked “Late” for your teacher.</Notice>
         )}

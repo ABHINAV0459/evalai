@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from limits import limit_use
 from models import Exam, StudentSession, Submission
-from schemas import ExamInfo, SessionResponse, StudentJoinRequest, SubmitExamRequest, SubmitResponse
+from schemas import AnswerCreate, ExamInfo, SessionResponse, StudentJoinRequest, SubmitExamRequest, SubmitResponse
 
 router = APIRouter(tags=["Taking an exam (student)"])
 
@@ -105,9 +105,11 @@ def student_submit(req: SubmitExamRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Session not found")
 
     questions = session.exam.questions
-    answers = {answer.question_id: answer for answer in req.answers}
-    if not answers.keys() <= {question.id for question in questions}:
+    given = {answer.question_id: answer for answer in req.answers}
+    if not given.keys() <= {question.id for question in questions}:
         raise HTTPException(status_code=400, detail="One of the answers is for a question that is not in this exam.")
+    # A question the student skipped is saved as a blank answer, so the teacher still sees it.
+    answers = [given.get(question.id) or AnswerCreate(question_id=question.id) for question in questions]
 
     # Mark the exam as handed in first. If two requests arrive together, only one of them gets through.
     handed_in = (
@@ -116,17 +118,15 @@ def student_submit(req: SubmitExamRequest, db: Session = Depends(get_db)):
         .update({"is_completed": True, "submitted_at": datetime.utcnow()})
     )
     if not handed_in:
-        raise HTTPException(status_code=409, detail="You have already submitted this exam. Your answers cannot be changed.")
+        db.refresh(session)
+        saved = {(each.question_id, each.student_answer, each.answer_image_b64) for each in session.submissions}
+        if saved != {(each.question_id, each.student_answer, each.answer_image_b64) for each in answers}:
+            raise HTTPException(status_code=409, detail="This exam was already handed in with other answers. The answers in this tab were not added.")
+        # The same answers came twice: from two tabs, or because the first reply got lost on the way. Nothing is missing.
+        return SubmitResponse(minutes_late=minutes_late(session))
 
-    # A question the student skipped is saved as a blank answer, so the teacher still sees it.
-    for question in questions:
-        answer = answers.get(question.id)
-        db.add(Submission(
-            session_id=session.id,
-            question_id=question.id,
-            student_answer=answer.student_answer if answer else "",
-            answer_image_b64=answer.answer_image_b64 if answer else None,
-        ))
+    for answer in answers:
+        db.add(Submission(session_id=session.id, **answer.model_dump()))
     db.commit()
 
     return SubmitResponse(minutes_late=minutes_late(session))

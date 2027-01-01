@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Page } from '../components/Page';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { QuestionText } from '../components/QuestionText';
@@ -7,6 +7,7 @@ import { callApi } from '../lib/api';
 import { photoForServer, photoLimit } from '../lib/photo';
 import { loadSaved, removeSaved, saveInBrowser } from '../lib/storage';
 import { useAction } from '../lib/useAction';
+import { useOtherTabs } from '../lib/useOtherTabs';
 
 /* Counts down once a second. It starts from the time left on the server, so a wrong clock on this device does not matter. */
 function useSecondsLeft(secondsAtStart) {
@@ -34,9 +35,21 @@ export function ExamRoom({ session, onSubmitted }) {
   // Every answer is saved in this browser while the student works. Text and photo are saved apart, so typing stays fast.
   const savedKey = (question, field) => `evalai_answer_${token}_${question.id}_${field}`;
   const positionKey = `evalai_answer_${token}_position`;
-  const [answers, setAnswers] = useState(() => Object.fromEntries(questions.map((question) => [
-    question.id, { text: loadSaved(savedKey(question, 'text'), ''), photo: loadSaved(savedKey(question, 'photo'), null) },
-  ])));
+  const handedInKey = `evalai_handed_in_${token}`;
+  const notSaved = useRef(new Set()); // what did not fit into the browser's storage. This tab has the only copy of it
+
+  /* The newest answers. Two tabs with the same exam share the saved ones, so another tab may have changed them.
+     changedKey: read only this one again, because it was just changed. */
+  const newestAnswers = (shown, changedKey) => Object.fromEntries(questions.map(({ id }) => {
+    const newest = (field) => {
+      const key = savedKey({ id }, field);
+      const readAgain = changedKey ? key === changedKey : !notSaved.current.has(key);
+      return readAgain ? loadSaved(key, shown[id][field]) : shown[id][field];
+    };
+    return [id, { text: newest('text'), photo: newest('photo') }];
+  }));
+
+  const [answers, setAnswers] = useState(() => newestAnswers(Object.fromEntries(questions.map(({ id }) => [id, { text: '', photo: null }]))));
   const [position, setPosition] = useState(() => loadSaved(positionKey, 0)); // after the last question comes the review page
   const [saveFailed, setSaveFailed] = useState(false);
   const { busy, error, run } = useAction();
@@ -47,7 +60,10 @@ export function ExamRoom({ session, onSubmitted }) {
 
   const change = (field, value) => {
     setAnswers((all) => ({ ...all, [question.id]: { ...all[question.id], [field]: value } }));
-    setSaveFailed(!saveInBrowser(savedKey(question, field), value));
+    const key = savedKey(question, field);
+    if (saveInBrowser(key, value)) notSaved.current.delete(key);
+    else notSaved.current.add(key);
+    setSaveFailed(notSaved.current.size > 0);
   };
   const goTo = (newPosition) => {
     setPosition(newPosition);
@@ -61,17 +77,30 @@ export function ExamRoom({ session, onSubmitted }) {
     onSubmitted(result);
   };
   const submit = () => run('submit', async () => {
+    const newest = newestAnswers(answers);
+    setAnswers(newest);
     try {
-      finish(await callApi('/student/submit', {
+      const result = await callApi('/student/submit', {
         method: 'POST',
         body: {
           session_token: token,
-          answers: questions.map(({ id }) => ({ question_id: id, student_answer: answers[id].text, answer_image_b64: photoForServer(answers[id].photo) })),
+          answers: questions.map(({ id }) => ({ question_id: id, student_answer: newest[id].text, answer_image_b64: photoForServer(newest[id].photo) })),
         },
-      }));
+      });
+      finish(result);
+      saveInBrowser(handedInKey, result); // tells other tabs that the exam is over
     } catch (err) {
       if (err.status !== 409) throw err;
-      finish({}); // these answers were already handed in earlier
+      finish({ handed_in_by: 'other answers' });
+    }
+  });
+  useOtherTabs((changedKey) => {
+    const handedIn = loadSaved(handedInKey, null);
+    if (handedIn) {
+      finish({ ...handedIn, handed_in_by: 'other tab' });
+    } else {
+      notSaved.current.delete(changedKey);
+      setAnswers((shown) => newestAnswers(shown, changedKey));
     }
   });
 
