@@ -69,7 +69,7 @@ READING_INSTRUCTIONS = """You copy handwritten exam answers into text. Someone e
 For each photo, write down what the student wrote:
 - Keep every mistake: wrong spelling, wrong grammar, wrong facts, wrong numbers. Never correct, complete or improve anything.
 - Write [unclear] in place of every word, number or symbol that you cannot read with confidence. Never guess it from the words around it.
-- Leave out everything that is crossed out.
+- Leave out words that are crossed out. But if a word is smudged, blotted or scribbled over and the sentence has a gap without it, write [unclear], because it can be part of the answer. Never leave a word out silently.
 - A photo can be tilted, sideways, upside down, dim or blurred. Turn it in your mind and follow the lines as the student wrote them.
 - Keep the line breaks. Write formulas as plain text, for example x^2 or 3/4.
 - Describe a drawing in square brackets, for example [drawing: a box labelled "stack" with an arrow to "pop"]. Say only what is drawn, not whether it is correct.

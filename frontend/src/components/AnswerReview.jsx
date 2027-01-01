@@ -72,7 +72,7 @@ export function AnswerReview({ number, question, answer, teacherKey, problem, di
         <div>
           <div className="flex flex-wrap items-center justify-between gap-x-5 border-b border-line pb-1">
             <h4 className="flex items-baseline gap-3">
-              <span className="text-2xl tabular-nums">{answer.marks ?? '–'} / {question.total_marks}</span>
+              <span className="shrink-0 whitespace-nowrap text-2xl font-bold tabular-nums">{answer.marks ?? '–'} / {question.total_marks}</span>
               <span className="text-sm font-normal text-muted"><MarkOrigin answer={answer} /></span>
             </h4>
             {form !== 'mark' && openMarkForm}
