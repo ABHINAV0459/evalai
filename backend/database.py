@@ -1,25 +1,30 @@
 """
-EvalAI — Database Configuration
-SQLAlchemy engine, session factory, and declarative base for SQLite.
+EvalAI — Database
+On a laptop the data is in the SQLite file evalai.db. Online, DATABASE_URL points to a Postgres database,
+because the files of a free hosting site are deleted at every restart.
 """
 
+import os
 import secrets
+from pathlib import Path
 
 from sqlalchemy import create_engine, inspect, text
-from sqlalchemy.orm import sessionmaker, declarative_base
+from sqlalchemy.orm import declarative_base, sessionmaker
 
-SQLALCHEMY_DATABASE_URL = "sqlite:///./evalai.db"
+DATABASE_URL = os.environ.get("DATABASE_URL") or f"sqlite:///{Path(__file__).with_name('evalai.db')}"
+DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)  # some sites still use the old spelling
 
-# Columns added after the first version. Older evalai.db files get them when the app starts.
+# Columns added after the first version. Older databases get them when the app starts.
 NEW_COLUMNS = {
-    "exams": {"teacher_key": "VARCHAR(64)", "is_open": "BOOLEAN NOT NULL DEFAULT 0", "is_demo": "BOOLEAN NOT NULL DEFAULT 0"},
-    "questions": {"scheme_by_ai": "BOOLEAN NOT NULL DEFAULT 0"},
+    "exams": {"teacher_key": "VARCHAR(64)", "is_open": "BOOLEAN NOT NULL DEFAULT FALSE", "is_demo": "BOOLEAN NOT NULL DEFAULT FALSE"},
+    "questions": {"scheme_by_ai": "BOOLEAN NOT NULL DEFAULT FALSE"},
     "submissions": {"ai_read_text": "TEXT", "corrected_text": "TEXT", "review_reason": "TEXT", "teacher_marks": "INTEGER", "first_ai_marks": "INTEGER"},
 }
 
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False},  # Required for SQLite
+    DATABASE_URL,
+    pool_pre_ping=True,  # the online database falls asleep when nobody uses it, and that closes old connections
+    connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {},
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -28,7 +33,7 @@ Base = declarative_base()
 
 
 def upgrade_old_database():
-    """Add columns that older evalai.db files do not have yet, so old exams keep working."""
+    """Add columns that an older database does not have yet, so old exams keep working."""
     with engine.begin() as connection:
         for table, columns in NEW_COLUMNS.items():
             existing = {column["name"] for column in inspect(connection).get_columns(table)}
