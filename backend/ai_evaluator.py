@@ -47,6 +47,9 @@ OUTPUT_SCHEMA = {
 # gemini-3-flash-preview natively supports interleaved text and images via the REST API.
 MODEL_NAME = "gemini-3-flash-preview"
 
+# The key is sent in a header, never in this address, because addresses show up in error messages.
+GEMINI_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL_NAME}:generateContent"
+
 def _get_inline_data(b64_string: str) -> Dict[str, str]:
     """Helper to cleanly extract the mime type and raw base64 data from a Data URI."""
     if not b64_string:
@@ -124,12 +127,11 @@ def evaluate_answer(question_text: str, total_marks: int, student_answer: str, q
     if not api_key:
         return {"total_score": 0, "breakdown": [], "error": "Missing API key. Add GEMINI_API_KEY to backend/.env"}
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL_NAME}:generateContent?key={api_key}"
     payload = _build_payload(question_text, total_marks, student_answer, question_image, student_image)
 
     try:
         import requests
-        response = requests.post(url, json=payload, timeout=30)
+        response = requests.post(GEMINI_URL, headers={"x-goog-api-key": api_key}, json=payload, timeout=30)
         if not response.ok:
             logger.error("Gemini API error %s: %s", response.status_code, response.text[:500])
             return {"total_score": 0, "breakdown": [], "error": f"Google API Error: {response.status_code} — {response.text[:200]}"}
@@ -150,12 +152,11 @@ async def evaluate_answer_async(question_text: str, total_marks: int, student_an
     if not api_key:
         return {"total_score": 0, "breakdown": [], "error": "Missing API Key."}
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL_NAME}:generateContent?key={api_key}"
     payload = _build_payload(question_text, total_marks, student_answer, question_image, student_image)
 
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(url, json=payload)
+            response = await client.post(GEMINI_URL, headers={"x-goog-api-key": api_key}, json=payload)
         if response.status_code != 200:
             logger.error("Gemini API error %s: %s", response.status_code, response.text[:500])
             return {"total_score": 0, "breakdown": [], "error": f"Google API Error: {response.status_code}"}
