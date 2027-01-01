@@ -19,7 +19,7 @@ export function ZoomPhoto({ src, alt, className = '' }) {
 }
 
 /* Choose, check, retake or remove one photo. Works with a phone camera, files, drag and drop, and paste. */
-export function PhotoPicker({ photo, onChange, label, hint, alt }) {
+export function PhotoPicker({ photo, onChange, label, hint, alt, limit }) {
   const fileInput = useRef(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -30,7 +30,7 @@ export function PhotoPicker({ photo, onChange, label, hint, alt }) {
     setBusy(true);
     setProblem('');
     try {
-      onChange(await shrinkPhoto(file));
+      onChange(await shrinkPhoto(file, limit));
     } catch (err) {
       setProblem(err.message);
     } finally {

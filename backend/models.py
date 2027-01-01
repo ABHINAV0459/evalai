@@ -66,7 +66,7 @@ class StudentSession(Base):
     student_name = Column(String(255), nullable=False)
     session_token = Column(String(36), unique=True, nullable=False, default=lambda: str(uuid4()))
     started_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    auto_submit_at = Column(DateTime, nullable=False)
+    ends_at = Column("auto_submit_at", DateTime, nullable=False)  # the column keeps its old name in the database
     submitted_at = Column(DateTime, nullable=True)
     is_completed = Column(Boolean, default=False, nullable=False)
 

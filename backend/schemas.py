@@ -103,20 +103,27 @@ class ExamStatusResponse(BaseModel):
     is_open: bool
 
 
+class ExamInfo(BaseModel):
+    """What a student sees before starting. The questions come only after the timer has started."""
+    title: str
+    duration_minutes: int
+    question_count: int
+    total_marks: int
+    is_open: bool
+
+
 class SessionResponse(BaseModel):
     session_token: str
     student_name: str
     exam_title: str
-    started_at: datetime
-    auto_submit_at: datetime
+    seconds_left: int  # below 0 when the time is up
     is_completed: bool
+    minutes_late: int
     questions: List[StudentQuestion]
 
 
 class SubmitResponse(BaseModel):
-    message: str
-    is_auto_submitted: bool
-    submitted_at: datetime
+    minutes_late: int  # 0 when the exam was handed in on time
 
 
 class EvaluationBreakdownItem(BaseModel):

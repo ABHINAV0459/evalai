@@ -3,6 +3,7 @@ EvalAI — FastAPI Application
 All API routes: what teachers and students can do, and the checks that keep them apart.
 """
 
+import math
 import secrets
 from datetime import datetime, timedelta
 from typing import List
@@ -17,6 +18,7 @@ from models import Exam, Question, RubricItem, StudentSession, Submission, Evalu
 from schemas import (
     ExamCreate,
     ExamCreateResponse,
+    ExamInfo,
     ExamResponse,
     ExamStatusResponse,
     QuestionResponse,
@@ -227,8 +229,19 @@ def get_exam(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
 
 
 # ──────────────────────────────────────────────
-# Student Session Management
+# Taking an exam
 # ──────────────────────────────────────────────
+
+# Sending answers takes a moment, so an exam counts as late only after this extra time.
+EXTRA_TIME = timedelta(seconds=30)
+
+
+def minutes_late(session: StudentSession) -> int:
+    """How late the exam was handed in. 0 means on time, or not handed in yet."""
+    if not session.submitted_at or session.submitted_at <= session.ends_at + EXTRA_TIME:
+        return 0
+    return math.ceil((session.submitted_at - session.ends_at).total_seconds() / 60)
+
 
 def session_response(session: StudentSession) -> SessionResponse:
     """What a student's page needs to show the exam. StudentQuestion leaves out the marking scheme."""
@@ -236,16 +249,32 @@ def session_response(session: StudentSession) -> SessionResponse:
         session_token=session.session_token,
         student_name=session.student_name,
         exam_title=session.exam.title,
-        started_at=session.started_at,
-        auto_submit_at=session.auto_submit_at,
+        # The time left, not the end time: the clock on a student's phone can be wrong.
+        seconds_left=int((session.ends_at - datetime.utcnow()).total_seconds()),
         is_completed=session.is_completed,
+        minutes_late=minutes_late(session),
         questions=session.exam.questions,
+    )
+
+
+@app.get("/student/exam/{link_uuid}", response_model=ExamInfo)
+def get_exam_info(link_uuid: str, db: Session = Depends(get_db)):
+    """What a student sees before starting: title, time limit and number of questions."""
+    exam = db.query(Exam).filter(Exam.link_uuid == link_uuid).first()
+    if not exam:
+        raise HTTPException(status_code=404, detail="There is no exam at this link. Ask your teacher for the right one.")
+    return ExamInfo(
+        title=exam.title,
+        duration_minutes=exam.duration_minutes,
+        question_count=len(exam.questions),
+        total_marks=sum(question.total_marks for question in exam.questions),
+        is_open=exam.is_open,
     )
 
 
 @app.post("/student/join/{link_uuid}", response_model=SessionResponse)
 def student_join(link_uuid: str, req: StudentJoinRequest, db: Session = Depends(get_db)):
-    """A student joins with their name. Only works while the exam is open."""
+    """A student starts the exam, and the timer starts with it. Only works while the exam is open."""
     exam = db.query(Exam).filter(Exam.link_uuid == link_uuid).first()
     if not exam:
         raise HTTPException(status_code=404, detail="Exam not found")
@@ -261,7 +290,7 @@ def student_join(link_uuid: str, req: StudentJoinRequest, db: Session = Depends(
         student_name=req.student_name,
         session_token=str(uuid4()),
         started_at=now,
-        auto_submit_at=now + timedelta(minutes=exam.duration_minutes),
+        ends_at=now + timedelta(minutes=exam.duration_minutes),
     )
     db.add(session)
     db.commit()
@@ -275,6 +304,7 @@ def student_submit(req: SubmitExamRequest, db: Session = Depends(get_db)):
     """
     Hand in the whole exam, with all the answers together.
     This works only once. After it, no answer can be added or changed.
+    Answers that arrive after the time limit are kept too. The teacher sees that they are late.
     """
     session = (
         db.query(StudentSession)
@@ -290,12 +320,10 @@ def student_submit(req: SubmitExamRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="One of the answers is for a question that is not in this exam.")
 
     # Mark the exam as handed in first. If two requests arrive together, only one of them gets through.
-    now = datetime.utcnow()
-    is_auto = now > session.auto_submit_at
     handed_in = (
         db.query(StudentSession)
         .filter(StudentSession.id == session.id, StudentSession.is_completed.is_(False))
-        .update({"is_completed": True, "submitted_at": now})
+        .update({"is_completed": True, "submitted_at": datetime.utcnow()})
     )
     if not handed_in:
         raise HTTPException(status_code=409, detail="You have already submitted this exam. Your answers cannot be changed.")
@@ -311,11 +339,7 @@ def student_submit(req: SubmitExamRequest, db: Session = Depends(get_db)):
         ))
     db.commit()
 
-    return SubmitResponse(
-        message="Auto-submitted (time expired)" if is_auto else "Answer submitted successfully",
-        is_auto_submitted=is_auto,
-        submitted_at=now,
-    )
+    return SubmitResponse(minutes_late=minutes_late(session))
 
 
 @app.get("/student/session/{token}", response_model=SessionResponse)
@@ -444,9 +468,9 @@ def get_exam_results(exam: Exam = Depends(teacher_exam), db: Session = Depends(g
         results.append({
             "session_id": session.id,
             "student_name": session.student_name,
-            "started_at": session.started_at.isoformat(),
-            "submitted_at": session.submitted_at.isoformat() if session.submitted_at else None,
             "is_completed": session.is_completed,
+            "time_is_up": datetime.utcnow() > session.ends_at,
+            "minutes_late": minutes_late(session),
             "submissions": submissions_list
         })
         
