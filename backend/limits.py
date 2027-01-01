@@ -13,10 +13,15 @@ from database import get_db
 from models import VisitorUse
 
 # What is counted: (times per visitor per day, message at the limit)
+# A visitor is one internet connection. A whole class on the same Wi-Fi counts as one visitor.
 LIMITS = {
     "ai": (20, "You have reached today's AI limit for visitors. Please try again later. You can still set marks yourself."),
     "demo": (10, "You have started the demo many times today. Please try again later."),
     "exam": (20, "You have created many exams today. Please try again later."),
+    # Enough for a class of 40 that takes two exams in one day. Both numbers must stay the same:
+    # nobody can submit without joining first, so a student who was allowed to join can always submit too.
+    "join": (100, "Too many students have joined from this internet connection today. Use another connection, or try again tomorrow."),
+    "submit": (100, "Too many exams were submitted from this internet connection today. Use another connection, or try again tomorrow."),
 }
 OWN_LAPTOP = ("127.0.0.1", "::1")
 
@@ -33,11 +38,12 @@ def limit_use(kind: str):
 
         db.query(VisitorUse).filter(VisitorUse.used_at < datetime.utcnow() - timedelta(days=1)).delete()
         visitor = hashlib.sha256(f"{date.today()} {online_address or request.client.host}".encode()).hexdigest()
-        allowed = db.query(VisitorUse).filter(VisitorUse.visitor == visitor, VisitorUse.kind == kind).count() < most
-        if allowed:
-            db.add(VisitorUse(visitor=visitor, kind=kind))
-        db.commit()
-        if not allowed:
+        if db.query(VisitorUse).filter(VisitorUse.visitor == visitor, VisitorUse.kind == kind).count() >= most:
             raise HTTPException(status_code=429, detail=message)
+
+        # This is saved together with what the route saves. So an attempt that fails, such as joining a closed exam, does not count.
+        db.add(VisitorUse(visitor=visitor, kind=kind))
+        if kind == "ai":
+            db.commit()  # counts at once, because the AI is used even if something fails afterwards
 
     return check

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from database import get_db
+from limits import limit_use
 from models import Exam, StudentSession, Submission
 from schemas import ExamInfo, SessionResponse, StudentJoinRequest, SubmitExamRequest, SubmitResponse
 
@@ -18,6 +19,8 @@ router = APIRouter(tags=["Taking an exam (student)"])
 
 # Sending answers takes a moment, so an exam counts as late only after this extra time.
 EXTRA_TIME = timedelta(seconds=30)
+
+MAX_DEMO_STUDENTS = 10  # in one demo exam, with the 3 made-up ones
 
 
 def minutes_late(session: StudentSession) -> int:
@@ -57,7 +60,7 @@ def get_exam_info(link_uuid: str, db: Session = Depends(get_db)):
     )
 
 
-@router.post("/student/join/{link_uuid}", response_model=SessionResponse)
+@router.post("/student/join/{link_uuid}", response_model=SessionResponse, dependencies=[Depends(limit_use("join"))])
 def student_join(link_uuid: str, req: StudentJoinRequest, db: Session = Depends(get_db)):
     """A student starts the exam, and the timer starts with it. Only works while the exam is open."""
     exam = db.query(Exam).filter(Exam.link_uuid == link_uuid).first()
@@ -68,6 +71,8 @@ def student_join(link_uuid: str, req: StudentJoinRequest, db: Session = Depends(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This exam is not open right now. Ask your teacher to open it.",
         )
+    if exam.is_demo and len(exam.sessions) >= MAX_DEMO_STUDENTS:
+        raise HTTPException(status_code=403, detail="This demo exam is full. Start a new demo from the EvalAI home page.")
 
     now = datetime.utcnow()
     session = StudentSession(
@@ -84,7 +89,7 @@ def student_join(link_uuid: str, req: StudentJoinRequest, db: Session = Depends(
     return session_response(session)
 
 
-@router.post("/student/submit", response_model=SubmitResponse)
+@router.post("/student/submit", response_model=SubmitResponse, dependencies=[Depends(limit_use("submit"))])
 def student_submit(req: SubmitExamRequest, db: Session = Depends(get_db)):
     """
     Hand in the whole exam, with all the answers together.

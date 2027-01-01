@@ -115,8 +115,10 @@ You need [Python](https://www.python.org/downloads/) 3.11 or newer, [Node.js](ht
 
 - AI makes mistakes. A teacher should check the marks before they count.
 - There are no accounts. An exam can only be managed in the browser that created it.
+- A student can join again under the same name and gets a new timer. The teacher sees every attempt.
+- One visitor can use AI 20 times a day, so one person cannot use up Google's free plan. At that limit, or at Google's own, grading stops with a clear message, and the teacher can still set marks.
+- From one internet connection, 100 students can join and submit per day. That is enough for a class on one Wi-Fi. A demo exam takes up to 10 students.
 - On the free plan, Google [may use what is sent to it](https://aistudio.google.com/docs/pricing) to improve its products. Do not enter personal details.
-- The free plan has a daily limit, and each visitor gets a share of it. At the limit, grading stops with a clear message, and the teacher can still set marks.
 - EvalAI blocks pasting into answers, but it cannot stop cheating on a second device.
 
 ## How it was made

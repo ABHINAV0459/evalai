@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 # The website never sends more than this. These limits stop somebody from filling the free database or using up the AI.
 MAX_TEXT = 20_000  # characters, about 8 full pages
-MAX_PHOTO = 2_000_000  # characters of photo data, about 1.5 MB
+MAX_PHOTO = 1_000_000  # characters of photo data, about 750 KB
 MAX_QUESTIONS = 50
 
 
