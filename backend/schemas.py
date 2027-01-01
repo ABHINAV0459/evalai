@@ -1,0 +1,161 @@
+"""
+EvalAI — Pydantic Request/Response Schemas
+Strict validation for all API endpoints.
+"""
+
+from datetime import datetime
+from typing import List, Optional
+
+from pydantic import BaseModel, Field
+
+
+# ──────────────────────────────────────────────
+# Request Schemas
+# ──────────────────────────────────────────────
+
+class RubricItemCreate(BaseModel):
+    criteria_description: str = Field(..., min_length=1)
+    marks_allocated: int = Field(..., ge=0)
+
+
+class QuestionCreate(BaseModel):
+    question_text: str = Field(default="", min_length=0)
+    question_image_b64: Optional[str] = None  # base64-encoded question paper image
+    total_marks: int = Field(..., ge=1)
+    rubric_items: List[RubricItemCreate] = Field(..., min_length=1)
+
+
+class ExamCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    duration_minutes: int = Field(default=120, ge=1, le=480)
+    questions: List[QuestionCreate] = Field(..., min_length=1)
+
+
+class StudentJoinRequest(BaseModel):
+    student_name: str = Field(..., min_length=1, max_length=255)
+
+
+class SubmitAnswerRequest(BaseModel):
+    session_token: str
+    question_id: int
+    student_answer: str = ""
+    answer_image_b64: Optional[str] = None  # base64-encoded handwritten answer photo
+
+
+# ──────────────────────────────────────────────
+# Response Schemas
+# ──────────────────────────────────────────────
+
+class RubricItemResponse(BaseModel):
+    id: int
+    criteria_description: str
+    marks_allocated: int
+
+    class Config:
+        from_attributes = True
+
+
+class QuestionResponse(BaseModel):
+    id: int
+    question_text: Optional[str] = None
+    question_image_b64: Optional[str] = None
+    total_marks: int
+    rubric_items: List[RubricItemResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class ExamResponse(BaseModel):
+    id: int
+    title: str
+    duration_minutes: int
+    created_at: datetime
+    link_uuid: str
+    link_expires_at: Optional[datetime] = None
+    questions: List[QuestionResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class ExamCreateResponse(BaseModel):
+    id: int
+    title: str
+    link_uuid: str
+    message: str
+
+
+class PublishResponse(BaseModel):
+    message: str
+    link_expires_at: datetime
+
+
+class SessionResponse(BaseModel):
+    session_token: str
+    student_name: str
+    exam_title: str
+    started_at: datetime
+    auto_submit_at: datetime
+    questions: List[QuestionResponse]
+
+
+class SubmitResponse(BaseModel):
+    message: str
+    is_auto_submitted: bool
+    submitted_at: datetime
+
+
+class EvaluationBreakdownItem(BaseModel):
+    criteria: str
+    max_marks: int = 0
+    marks_awarded: int
+    reasoning: str
+
+
+class EvaluationResponse(BaseModel):
+    submission_id: int
+    total_score: int
+    breakdown: List[EvaluationBreakdownItem]
+
+
+# ──────────────────────────────────────────────
+# Results Dashboard Schemas
+# ──────────────────────────────────────────────
+
+class SubmissionDetail(BaseModel):
+    id: int
+    question_id: int
+    student_answer: Optional[str] = None
+    answer_image_b64: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class EvaluationDetail(BaseModel):
+    total_marks_awarded: int
+    breakdown: List[EvaluationBreakdownItem]
+
+    class Config:
+        from_attributes = True
+
+
+class SessionResult(BaseModel):
+    session_id: int
+    student_name: str
+    started_at: datetime
+    submitted_at: Optional[datetime] = None
+    is_completed: bool
+    submissions: List[SubmissionDetail] = []
+    evaluations: List[EvaluationDetail] = []
+
+    class Config:
+        from_attributes = True
+
+
+class ExamResultsResponse(BaseModel):
+    exam_id: int
+    exam_title: str
+    sessions: List[SessionResult]
+
