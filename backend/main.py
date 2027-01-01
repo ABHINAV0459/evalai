@@ -3,6 +3,7 @@ EvalAI — FastAPI Application
 All API routes with security logic for link expiry and auto-submit.
 """
 
+import logging
 import secrets
 from datetime import datetime, timedelta
 from uuid import uuid4
@@ -29,7 +30,9 @@ from schemas import (
     EvaluationDetail,
     EvaluationBreakdownItem,
 )
-from ai_evaluator import evaluate_answer, evaluate_batch_async
+from ai_evaluator import GradingError, evaluate_answer, evaluate_batch
+
+logger = logging.getLogger(__name__)
 
 # ──────────────────────────────────────────────
 # Initialize database tables
@@ -292,57 +295,58 @@ def get_session(token: str, db: Session = Depends(get_db)):
 # AI Evaluation
 # ──────────────────────────────────────────────
 
+def grading_input(submission: Submission) -> dict:
+    """Everything the AI grader needs to know about one answer."""
+    question = submission.question
+    return {
+        "question_text": question.question_text,
+        "total_marks": question.total_marks,
+        "student_answer": submission.student_answer or "",
+        "question_image": question.question_image_b64,
+        "student_image": submission.answer_image_b64,
+    }
+
+
+def save_evaluation(db: Session, submission_id: int, result: dict) -> Evaluation:
+    """Store the marks. If the same answer was graded twice at once, the first marks stay."""
+    evaluation = db.query(Evaluation).filter(Evaluation.submission_id == submission_id).first()
+    if not evaluation:
+        evaluation = Evaluation(
+            submission_id=submission_id,
+            total_marks_awarded=result["total_score"],
+            detailed_feedback=result,
+        )
+        db.add(evaluation)
+        db.commit()
+    return evaluation
+
+
 @app.post("/evaluate/{submission_id}", response_model=EvaluationResponse)
-def evaluate_submission(submission_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)):
-    """Trigger AI evaluation for a specific submission and cache it."""
+async def evaluate_submission(submission_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)):
+    """Grade one answer with AI. An answer that already has marks is not graded again."""
     submission = db.query(Submission).filter(Submission.id == submission_id).first()
     if not submission:
         raise HTTPException(status_code=404, detail="Submission not found")
     require_teacher(submission.session.exam, x_teacher_key)
 
-    existing = db.query(Evaluation).filter(Evaluation.submission_id == submission_id).first()
-    if existing:
-        return EvaluationResponse(
-            submission_id=submission_id,
-            total_score=existing.total_marks_awarded,
-            breakdown=existing.detailed_feedback.get("breakdown", []),
-        )
-    
-    question_text = submission.question.question_text
-    question_image_b64 = submission.question.question_image_b64
-    total_marks = submission.question.total_marks
-    
-    result = evaluate_answer(
-        question_text=question_text,
-        total_marks=total_marks,
-        student_answer=submission.student_answer or "",
-        question_image=question_image_b64,
-        student_image=submission.answer_image_b64,
-    )
-    
-    # New ai_evaluator.py signals failure via a top-level "error" key,
-    # not a fake breakdown entry — check that instead.
-    if result.get("error"):
-        raise HTTPException(status_code=502, detail=f"AI evaluation failed: {result['error']}")
-
-    evaluation = Evaluation(
-        submission_id=submission_id,
-        total_marks_awarded=result["total_score"],
-        detailed_feedback=result,
-    )
-    db.add(evaluation)
-    db.commit()
+    evaluation = db.query(Evaluation).filter(Evaluation.submission_id == submission_id).first()
+    if not evaluation:
+        try:
+            result = await evaluate_answer(**grading_input(submission))
+        except GradingError as error:
+            raise HTTPException(status_code=502, detail=str(error))
+        evaluation = save_evaluation(db, submission_id, result)
 
     return EvaluationResponse(
         submission_id=submission_id,
-        total_score=result["total_score"],
-        breakdown=result.get("breakdown", []),
+        total_score=evaluation.total_marks_awarded,
+        breakdown=evaluation.detailed_feedback["breakdown"],
     )
 
 
 @app.post("/evaluate/batch/{session_id}")
 async def evaluate_session_batch(session_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)):
-    """Evaluate ALL un-graded submissions for a session concurrently for speed."""
+    """Grade all of one student's ungraded answers at the same time."""
     session = db.query(StudentSession).filter(StudentSession.id == session_id).first()
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -350,49 +354,22 @@ async def evaluate_session_batch(session_id: int, x_teacher_key: str = Header(""
     if not session.is_completed:
         raise HTTPException(status_code=400, detail="Student has not submitted yet")
 
-    submissions = db.query(Submission).filter(Submission.session_id == session_id).all()
-    
-    # Separate already-graded from un-graded
-    to_evaluate = []
-    for sub in submissions:
-        existing = db.query(Evaluation).filter(Evaluation.submission_id == sub.id).first()
-        if not existing:
-            question = sub.question
-            to_evaluate.append({
-                "submission_id": sub.id,
-                "question_text": question.question_text,
-                "total_marks": question.total_marks,
-                "student_answer": sub.student_answer or "",
-                "question_image": question.question_image_b64,
-                "student_image": sub.answer_image_b64,
-            })
+    ungraded = [submission for submission in session.submissions if not submission.evaluation]
+    results = await evaluate_batch([grading_input(submission) for submission in ungraded])
 
-    if not to_evaluate:
-        return {"message": "All submissions already graded", "results": []}
+    # Each answer comes back as either marks or an error, so one failure does not lose the others.
+    graded, failed = [], []
+    for submission, result in zip(ungraded, results):
+        if isinstance(result, GradingError):
+            failed.append({"submission_id": submission.id, "error": str(result)})
+        elif isinstance(result, Exception):
+            logger.error("Unexpected grading problem", exc_info=result)
+            failed.append({"submission_id": submission.id, "error": "Something went wrong while grading. Please try again."})
+        else:
+            evaluation = save_evaluation(db, submission.id, result)
+            graded.append({"submission_id": submission.id, "total_score": evaluation.total_marks_awarded})
 
-    # Fire all API calls concurrently
-    results = await evaluate_batch_async(to_evaluate)
-
-    response_results = []
-    for item, result in zip(to_evaluate, results):
-        if result.get("error"):
-            response_results.append({"submission_id": item["submission_id"], "error": result["error"]})
-            continue
-
-        evaluation = Evaluation(
-            submission_id=item["submission_id"],
-            total_marks_awarded=result["total_score"],
-            detailed_feedback=result,
-        )
-        db.add(evaluation)
-        response_results.append({
-            "submission_id": item["submission_id"],
-            "total_score": result["total_score"],
-            "breakdown": result.get("breakdown", []),
-        })
-
-    db.commit()
-    return {"message": f"Evaluated {len(response_results)} submissions", "results": response_results}
+    return {"graded": graded, "failed": failed}
 
 
 # ──────────────────────────────────────────────
