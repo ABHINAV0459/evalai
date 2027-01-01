@@ -17,7 +17,7 @@ DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)  # some s
 # Columns added after the first version. Older databases get them when the app starts.
 NEW_COLUMNS = {
     "exams": {"teacher_key": "VARCHAR(64)", "is_open": "BOOLEAN NOT NULL DEFAULT FALSE", "is_demo": "BOOLEAN NOT NULL DEFAULT FALSE",
-              "spelling_counts": "BOOLEAN NOT NULL DEFAULT FALSE"},
+              "spelling_counts": "BOOLEAN NOT NULL DEFAULT FALSE", "notes": "TEXT NOT NULL DEFAULT ''"},
     "questions": {"scheme_by_ai": "BOOLEAN NOT NULL DEFAULT FALSE"},
     "submissions": {"ai_read_text": "TEXT", "corrected_text": "TEXT", "review_reason": "TEXT", "teacher_marks": "INTEGER", "first_ai_marks": "INTEGER"},
 }

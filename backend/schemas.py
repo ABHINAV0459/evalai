@@ -14,6 +14,7 @@ from clean_text import clean_text, is_blank
 MAX_TEXT = 20_000  # characters, about 8 full pages
 MAX_PHOTO = 1_000_000  # characters of photo data, about 750 KB
 MAX_QUESTIONS = 50
+MAX_NOTES = 1000
 
 
 def _not_blank(text: str) -> str:
@@ -63,11 +64,16 @@ class ExamCreate(FromVisitor):
     title: VisibleText = Field(..., max_length=255)
     duration_minutes: int = Field(default=120, ge=1, le=480)
     spelling_counts: bool = False
+    notes: str = Field(default="", max_length=MAX_NOTES)
     questions: List[QuestionCreate] = Field(..., min_length=1, max_length=MAX_QUESTIONS)
 
 
 class SpellingUpdate(BaseModel):
     spelling_counts: bool
+
+
+class NotesUpdate(FromVisitor):
+    notes: str = Field(..., max_length=MAX_NOTES)
 
 
 class StudentJoinRequest(FromVisitor):
@@ -126,6 +132,8 @@ class ExamResponse(BaseModel):
     is_demo: bool
     spelling_counts: bool
     spelling_locked: bool  # once a student has started, because the start page told them the rule
+    notes: str
+    notes_locked: bool  # once an answer is graded
     questions: List[QuestionResponse] = []
 
     class Config:
@@ -196,6 +204,14 @@ class MarkedPoint(BaseModel):
     marks_awarded: int
 
 
+class NoteChange(BaseModel):
+    """Marks that one of the teacher's notes added or cut."""
+    note_number: int
+    note: str
+    reason: str
+    marks: int  # below 0 if the note cut marks
+
+
 class SpellingMistake(BaseModel):
     wrong: str
     right: str
@@ -221,6 +237,7 @@ class AnswerResult(BaseModel):
     ai_marks: Optional[int]
     first_ai_marks: Optional[int]
     breakdown: List[MarkedPoint]
+    changes: List[NoteChange]
     spelling: Optional[SpellingResult]  # None: spelling does not count, or the answer is blank or not graded yet
 
 

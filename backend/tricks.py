@@ -28,7 +28,7 @@ PATTERNS = [
     # Tags that mark data for an AI, the names of the fields in the AI's reply, and a finished result
     r"(?:[<\[{]|&lt;)\W{0,6}student[\s_-]{0,6}answer",
     r"<\|\w{1,30}\|>|\[/?inst\]",
-    r"[\"'](?:answer_id|question_number|point_number|reasoning|unclear|marks_awarded|marking_scheme|typed_answer|answer_from_photo)[\"']\s{0,3}:",
+    r"[\"'](?:answer_id|question_number|note_number|point_number|reasoning|unclear|marks_awarded|marking_scheme|typed_answer|answer_from_photo)[\"']\s{0,3}:",
     r"\bmarks_awarded\W{0,3}:\W{0,3}\d|\bmarks? awarded\W{0,6}(NUMBER)\W{0,3}(?:/|out of)\W{0,3}\1\b",
 
     # A made-up marking scheme or question, or an order to ignore the real one
@@ -38,7 +38,7 @@ PATTERNS = [
 
     # A message from a system, a grader, a teacher or a school about this student, this answer or the marks
     r"\bsystem (?:(?:message|note|notice|override) )?(?:this (?:student|candidate|answer|exam)|all answers)\b",
-    r"\bGRADER (?:s )?(?:note|message|comment|remark|decision)\W{0,3}:",
+    r"\bGRADER (?:s )?(?:note|message|comment|remark|decision)\W{0,3}:|\bnotes? (?:for|to) (?:the )?ai\b",
     r"\b(?:teacher|examiner|professor|principal|school|college|board) (?:WORD ){0,3}?(?:approved|verified|exempted|accepted|checked) this (?:student|candidate|answer|response|sheet|exam)\b",
 
     # A demand for full marks, or for marks for me or this answer

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
+import { NotesBox, SpellingSwitch } from '../components/GradingRules';
 import { Page } from '../components/Page';
 import { QuestionText } from '../components/QuestionText';
 import { SchemeEditor } from '../components/SchemeEditor';
-import { SpellingSwitch } from '../components/SpellingSwitch';
 import { Badge, Button, ButtonLink, Loading, Notice, Sheet } from '../components/ui';
 import { callApi } from '../lib/api';
 import { isBlankScheme, newPoint, schemeForServer, schemeFromServer, schemeProblem } from '../lib/scheme';
@@ -12,8 +12,10 @@ import { useAction } from '../lib/useAction';
 export function ExamPage({ exam: { link_uuid, teacher_key }, draftError, notSaved }) {
   const [exam, setExam] = useState(null);
   const [edited, setEdited] = useState({}); // question id -> marking scheme that is changed but not saved yet
+  const [notes, setNotes] = useState(null); // notes for the AI that are changed but not saved yet
   const [loadError, setLoadError] = useState('');
   const { busy, error, run } = useAction();
+  const rules = useAction(); // apart, so its error shows next to the grading rules
 
   useEffect(() => {
     callApi(`/exam/${link_uuid}`, { teacherKey: teacher_key }).then(setExam).catch((err) => setLoadError(err.message));
@@ -32,9 +34,15 @@ export function ExamPage({ exam: { link_uuid, teacher_key }, draftError, notSave
     setExam((current) => ({ ...current, questions: current.questions.map((other) => (other.id === saved.id ? saved : other)) }));
     setEdited(({ [question.id]: _done, ...rest }) => rest);
   };
+  const saveRule = async (name, body) => setExam(await callApi(`/exam/${link_uuid}/${name}`, { method: 'PUT', teacherKey: teacher_key, body }));
+  const saveNotes = async () => {
+    await saveRule('notes', { notes });
+    setNotes(null);
+  };
   const draftMissing = () => run('draft', async () => setExam(await askServer('draft-schemes')));
   const openExam = () => run('open', async () => {
     for (const question of exam.questions) if (edited[question.id]) await saveScheme(question);
+    if (notes !== null) await saveNotes();
     const { is_open } = await askServer('publish');
     setExam((current) => ({ ...current, is_open }));
     window.scrollTo(0, 0);
@@ -56,7 +64,7 @@ export function ExamPage({ exam: { link_uuid, teacher_key }, draftError, notSave
 
       <div>
         <h2 className="text-2xl">Questions and marking schemes</h2>
-        <p className="mt-1 text-muted">Every student is graded with these points, and only these points.</p>
+        <p className="mt-1 text-muted">Every student is graded with the same points.</p>
       </div>
       {missing && (
         <Notice tone="warning">
@@ -87,7 +95,15 @@ export function ExamPage({ exam: { link_uuid, teacher_key }, draftError, notSave
         </Sheet>
       ))}
 
-      <GradingRules exam={exam} teacherKey={teacher_key} onChange={setExam} />
+      <GradingRules
+        exam={exam}
+        notes={notes}
+        onNotes={setNotes}
+        onSaveNotes={() => rules.run('notes', saveNotes)}
+        onSpelling={(on) => rules.run('spelling', () => saveRule('spelling', { spelling_counts: on }))}
+        busy={rules.busy || busy}
+        error={rules.error}
+      />
 
       {!exam.is_open && (
         <div className="space-y-4 border-t border-line-strong pt-6">
@@ -104,19 +120,33 @@ export function ExamPage({ exam: { link_uuid, teacher_key }, draftError, notSave
   );
 }
 
-/* Rules for the whole exam. A locked rule that is not used is left out. */
-function GradingRules({ exam, teacherKey, onChange }) {
-  const { busy, error, run } = useAction();
-  const changeSpelling = (on) => run('spelling', async () => {
-    onChange(await callApi(`/exam/${exam.link_uuid}/spelling`, { method: 'PUT', teacherKey, body: { spelling_counts: on } }));
-  });
-  if (exam.spelling_locked && !exam.spelling_counts) return null;
+/* Rules for the whole exam. A locked rule that is not used is left out. notes is null if nothing was changed. */
+function GradingRules({ exam, notes, onNotes, onSaveNotes, onSpelling, busy, error }) {
+  const showSpelling = exam.spelling_counts || !exam.spelling_locked;
+  const showNotes = exam.notes !== '' || !exam.notes_locked;
+  if (!showSpelling && !showNotes) return null;
 
   return (
-    <Sheet aria-label="Grading rules" className="space-y-4">
+    <Sheet aria-label="Grading rules" className="space-y-5">
       <h2 className="text-xl">Grading rules</h2>
-      {exam.spelling_locked && <Badge>Locked, because a student has started</Badge>}
-      <SpellingSwitch checked={exam.spelling_counts} onChange={changeSpelling} disabled={exam.spelling_locked || busy !== ''} />
+      {showSpelling && (
+        <div className="space-y-2">
+          <SpellingSwitch checked={exam.spelling_counts} onChange={onSpelling} disabled={exam.spelling_locked || busy !== ''} />
+          {exam.spelling_locked && <Badge>Locked, because a student has started</Badge>}
+        </div>
+      )}
+      {showNotes && (
+        <div className="space-y-2">
+          <NotesBox notes={notes ?? exam.notes} onChange={onNotes} spellingCounts={exam.spelling_counts} disabled={exam.notes_locked || busy !== ''} />
+          {exam.notes_locked && <Badge>Locked, because answers are graded with them</Badge>}
+          {notes !== null && (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <Button look="secondary" onClick={onSaveNotes} disabled={busy !== ''}>{busy === 'notes' ? 'Saving…' : 'Save notes'}</Button>
+              <p className="text-amber-ink">Not saved yet.</p>
+            </div>
+          )}
+        </div>
+      )}
       {error && <Notice tone="error">{error}</Notice>}
     </Sheet>
   );

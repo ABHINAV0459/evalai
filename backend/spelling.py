@@ -26,7 +26,9 @@ async def cut_for_spelling(answers: List[dict], results: List) -> List:
     for n, (answer, result) in enumerate(zip(answers, results)):
         if isinstance(result, AIError) or not answer["spelling_counts"] or not whole_text(answer):
             continue
-        if any(is_about_spelling(point["criteria"]) for point in answer["scheme"]):
+        if any(is_about_spelling(note) for note in answer["notes"]):
+            results[n] = {**result, "spelling": _nothing_cut("Your notes for the AI say how spelling counts, so the built-in rule is off for this exam.", None)}
+        elif any(is_about_spelling(point["criteria"]) for point in answer["scheme"]):
             results[n] = {**result, "spelling": _nothing_cut("The marking scheme says how spelling counts here, so the built-in rule is off for this question.", None)}
         else:
             to_check.append(n)

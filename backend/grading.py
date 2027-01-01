@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, defer, joinedload, selectinload
 
 from ai_evaluator import AIError, grade_answers, read_photos
 from database import get_db
-from exams import require_teacher, scheme_points, teacher_exam
+from exams import note_list, require_teacher, scheme_points, teacher_exam
 from limits import limit_use
 from models import Evaluation, Exam, StudentSession, Submission
 from schemas import AnswerResult, GradingProblem, MarksUpdate, PhotoResponse, StudentResult, TextUpdate
@@ -30,6 +30,7 @@ TYPED_READER_WORDS = "The student typed [drawing] or [unclear]. Only the AI that
 NOTHING_READ = "The AI found no writing it could read in the photo."
 DRAWING = "This answer has a drawing. The AI cannot judge drawings well, so look at it yourself."
 UNCLEAR_WORDS = "A word that the AI could not read could change the marks."
+UNKNOWN_NOTE = "The AI used a note that you did not write. That change does not count, so please check the mark."
 UNSURE_SPELLING = "Spelling would cost marks here, but the AI could not read every word. Some of these mistakes may be reading mistakes, so please check them."
 
 
@@ -56,7 +57,8 @@ def answer_text(submission: Submission) -> dict:
 
 def teacher_rules(submission: Submission) -> dict:
     """What the teacher decided about grading this answer."""
-    return {"scheme": scheme_points(submission.question), "spelling_counts": submission.question.exam.spelling_counts}
+    exam = submission.question.exam
+    return {"scheme": scheme_points(submission.question), "notes": note_list(exam), "spelling_counts": exam.spelling_counts}
 
 
 def nothing_read(submission: Submission) -> bool:
@@ -75,8 +77,10 @@ def review_reason(submission: Submission, result: dict) -> Optional[str]:
         return NOTHING_READ
     if "[drawing" in photo_text(submission).lower():
         return DRAWING
-    if any(point.get("unclear") for point in result["breakdown"]):
+    if any(part.get("unclear") for part in result["breakdown"] + result["changes"]):
         return UNCLEAR_WORDS
+    if result["unknown_note"]:
+        return UNKNOWN_NOTE
     if result.get("spelling", {}).get("marks_cut") and "[unclear" in photo_text(submission).lower():
         return UNSURE_SPELLING
     return None
@@ -119,6 +123,7 @@ async def grade_submissions(db: Session, submissions: List[Submission]) -> dict:
             continue
         to_grade.append(submission)
         answers.append({
+            "question_number": submission.question.exam.questions.index(submission.question) + 1,
             "question_text": submission.question.question_text,
             "question_image": submission.question.question_image_b64,
             "total_marks": submission.question.total_marks,
@@ -212,6 +217,7 @@ def answer_result(submission: Submission) -> AnswerResult:
         ai_marks=evaluation.total_marks_awarded if evaluation else None,
         first_ai_marks=submission.first_ai_marks,
         breakdown=evaluation.detailed_feedback["breakdown"] if evaluation else [],
+        changes=evaluation.detailed_feedback.get("changes", []) if evaluation else [],
         spelling=evaluation.detailed_feedback.get("spelling") if evaluation else None,
     )
 

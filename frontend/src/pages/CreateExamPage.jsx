@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
+import { NotesBox, SpellingSwitch } from '../components/GradingRules';
 import { Page } from '../components/Page';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { SchemeEditor } from '../components/SchemeEditor';
-import { SpellingSwitch } from '../components/SpellingSwitch';
 import { Button, Field, Loading, Notice, Sheet } from '../components/ui';
 import { callApi } from '../lib/api';
 import { blankExam, isDraftKey, isDraftSaved, loadDraft, newQuestion, removeDraft, saveDraft } from '../lib/draft';
@@ -36,7 +36,7 @@ export function CreateExamPage({ onSaved, onReady }) {
   const [problem, setProblem] = useState('');
   const { busy, error, run } = useAction();
 
-  const { title, minutes, questions, spellingCounts } = exam;
+  const { title, minutes, questions, spellingCounts, notes } = exam;
   const needsDraft = questions.some((question) => isBlankScheme(question.scheme));
 
   const show = (next) => {
@@ -78,6 +78,7 @@ export function CreateExamPage({ onSaved, onReady }) {
           title: title.trim(),
           duration_minutes: Number(minutes),
           spelling_counts: spellingCounts,
+          notes,
           questions: questions.map((question) => ({
             question_text: question.text.trim(),
             question_image_b64: photoForServer(question.photo),
@@ -143,6 +144,7 @@ export function CreateExamPage({ onSaved, onReady }) {
         <Sheet aria-label="Grading rules" className="space-y-5">
           <h2 className="text-xl">Grading rules</h2>
           <SpellingSwitch checked={spellingCounts} onChange={(on) => changeExam({ spellingCounts: on })} />
+          <NotesBox notes={notes} onChange={(text) => changeExam({ notes: text })} spellingCounts={spellingCounts} />
         </Sheet>
       </fieldset>
 

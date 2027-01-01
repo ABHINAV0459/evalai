@@ -16,11 +16,11 @@ export const isDraftKey = (key) => key === TEXT || Boolean(key?.startsWith(PHOTO
 export const newQuestion = (others = []) => ({
   key: Math.max(0, ...others.map((question) => question.key)) + 1, text: '', photo: null, marks: '', scheme: [newPoint()],
 });
-const NO_RULES = { spellingCounts: false };
+const NO_RULES = { spellingCounts: false, notes: '' };
 export const blankExam = () => ({ title: '', minutes: '30', questions: [newQuestion()], ...NO_RULES });
 
-const isBlank = ({ title, minutes, spellingCounts, questions: [question, ...more] }) =>
-  !title && minutes === '30' && !spellingCounts && more.length === 0 && !question.text && !question.photo && question.marks === '' && isBlankScheme(question.scheme);
+const isBlank = ({ title, minutes, spellingCounts, notes, questions: [question, ...more] }) =>
+  !title && minutes === '30' && !spellingCounts && !notes && more.length === 0 && !question.text && !question.photo && question.marks === '' && isBlankScheme(question.scheme);
 
 export const isDraftSaved = () => onlyHere === null;
 

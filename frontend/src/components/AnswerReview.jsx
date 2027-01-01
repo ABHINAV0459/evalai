@@ -25,6 +25,7 @@ export function AnswerReview({ number, question, answer, teacherKey, problem, di
   });
 
   const failure = error || problem;
+  const sum = [...answer.breakdown.map((point) => point.marks_awarded), ...answer.changes.map((change) => change.marks)].reduce((a, b) => a + b, 0);
   const openMarkForm = <Button look="link" onClick={() => setForm('mark')} disabled={locked}>{answer.marks === null ? 'Set the mark yourself' : 'Change mark'}</Button>;
 
   return (
@@ -83,13 +84,14 @@ export function AnswerReview({ number, question, answer, teacherKey, problem, di
           )}
           <ul className="divide-y divide-line">
             {answer.breakdown.map((point, index) => (
-              <li key={index} className="grid grid-cols-[1fr_auto] gap-x-5 py-3">
-                <p className="font-semibold">{point.criteria}</p>
-                <p className="font-semibold tabular-nums">{point.marks_awarded} / {point.max_marks || question.total_marks}</p>
-                <p className="text-muted">{point.reasoning}</p>
+              <MarkLine key={index} title={point.criteria} marks={`${point.marks_awarded} / ${point.max_marks || question.total_marks}`} reason={point.reasoning}>
                 {point.unclear && <p className="col-start-1 font-semibold text-amber-ink">Depends on something AI could not read</p>}
-              </li>
+              </MarkLine>
             ))}
+            {answer.changes.map((change, index) => (
+              <MarkLine key={`note ${index}`} title={`Your note ${change.note_number}: ${change.note}`} marks={signed(change.marks)} reason={change.reason} />
+            ))}
+            {answer.changes.length > 0 && (sum < 0 || sum > question.total_marks) && <li className="py-3 text-muted">The mark stays between 0 and {question.total_marks}.</li>}
             {answer.spelling && <SpellingLine {...answer.spelling} />}
           </ul>
         </div>
@@ -98,20 +100,32 @@ export function AnswerReview({ number, question, answer, teacherKey, problem, di
   );
 }
 
+const signed = (marks) => (marks < 0 ? `−${-marks}` : `+${marks}`);
+
+/* One line of the marking: what it is about, the marks and the reason. */
+function MarkLine({ title, marks, reason, children }) {
+  return (
+    <li className="grid grid-cols-[1fr_auto] gap-x-5 py-3">
+      <p className="min-w-0 break-words font-semibold">{title}</p>
+      <p className="font-semibold tabular-nums">{marks}</p>
+      <p className="min-w-0 break-words text-muted">{reason}</p>
+      {children}
+    </li>
+  );
+}
+
 /* What spelling cost, and which words were wrong. mistakes is null if the teacher has their own rule for this question. */
 function SpellingLine({ mistakes, marks_cut: cut, reason }) {
   const count = mistakes?.length;
+  const found = count === 0 ? ': no mistakes found' : count === 1 ? ': 1 mistake' : `: ${count} different mistakes`;
   return (
-    <li className="grid grid-cols-[1fr_auto] gap-x-5 py-3">
-      <p className="font-semibold">Spelling{mistakes && (count === 0 ? ': no mistakes found' : count === 1 ? ': 1 mistake' : `: ${count} different mistakes`)}</p>
-      <p className="font-semibold tabular-nums">{cut ? `−${cut}` : 'nothing cut'}</p>
-      <p className="text-muted">{reason}</p>
+    <MarkLine title={`Spelling${mistakes ? found : ''}`} marks={cut ? signed(-cut) : 'nothing cut'} reason={reason}>
       {count > 0 && (
         <ul className="col-start-1 flex min-w-0 flex-wrap gap-x-4">
           {mistakes.map(({ wrong, right }) => <li key={right} className="min-w-0 break-words">{wrong} → {right}</li>)}
         </ul>
       )}
-    </li>
+    </MarkLine>
   );
 }
 

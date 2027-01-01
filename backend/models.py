@@ -29,6 +29,7 @@ class Exam(Base):
     teacher_key = Column(String(64), nullable=False, default=lambda: secrets.token_urlsafe(32))
     is_demo = Column(Boolean, default=False, nullable=False)
     spelling_counts = Column(Boolean, default=False, server_default=false(), nullable=False)  # many mistakes cost marks, see spelling.py
+    notes = Column(Text, default="", server_default="", nullable=False)  # extra rules from the teacher for the AI, one per line. Never send them to students.
 
     questions = relationship("Question", back_populates="exam", cascade="all, delete-orphan", order_by="Question.id")
     sessions = relationship("StudentSession", back_populates="exam", cascade="all, delete-orphan")

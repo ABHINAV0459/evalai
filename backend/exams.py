@@ -15,7 +15,7 @@ from demo import create_demo
 from limits import limit_use
 from models import Evaluation, Exam, Question, RubricItem, StudentSession, Submission
 from schemas import (
-    ExamCreate, ExamCreateResponse, ExamResponse, ExamStatusResponse, QuestionResponse, RubricItemCreate, SpellingUpdate
+    ExamCreate, ExamCreateResponse, ExamResponse, ExamStatusResponse, NotesUpdate, QuestionResponse, RubricItemCreate, SpellingUpdate
 )
 
 router = APIRouter(tags=["Exams (teacher)"])
@@ -54,6 +54,11 @@ def scheme_points(question: Question) -> List[dict]:
     return [{"criteria": item.criteria_description, "max_marks": item.marks_allocated} for item in question.rubric_items]
 
 
+def note_list(exam: Exam) -> List[str]:
+    """The teacher's notes for the AI. Every line is one note, and empty lines do not count."""
+    return [line.strip() for line in exam.notes.splitlines() if line.strip()]
+
+
 def is_graded(db: Session, question: Question) -> bool:
     """True once any student's answer to this question has been graded."""
     return db.query(Evaluation).join(Submission).filter(Submission.question_id == question.id).first() is not None
@@ -62,6 +67,11 @@ def is_graded(db: Session, question: Question) -> bool:
 def has_started(db: Session, exam: Exam) -> bool:
     """True once any student has started this exam."""
     return db.query(StudentSession).filter(StudentSession.exam_id == exam.id).first() is not None
+
+
+def has_grades(db: Session, exam: Exam) -> bool:
+    """True once any answer in this exam has been graded."""
+    return db.query(Evaluation).join(Submission).join(Question).filter(Question.exam_id == exam.id).first() is not None
 
 
 def question_response(db: Session, question: Question) -> QuestionResponse:
@@ -89,6 +99,8 @@ def exam_response(db: Session, exam: Exam) -> ExamResponse:
         is_demo=exam.is_demo,
         spelling_counts=exam.spelling_counts,
         spelling_locked=has_started(db, exam),
+        notes=exam.notes,
+        notes_locked=has_grades(db, exam),
         questions=[question_response(db, question) for question in exam.questions],
     )
 
@@ -102,7 +114,12 @@ def start_demo(db: Session = Depends(get_db)):
 @router.post("/exam/create", response_model=ExamCreateResponse, dependencies=[Depends(limit_use("exam"))])
 def create_exam(exam_data: ExamCreate, db: Session = Depends(get_db)):
     """Create an exam. Questions may come without a marking scheme: AI can draft it next."""
-    exam = Exam(title=exam_data.title, duration_minutes=exam_data.duration_minutes, spelling_counts=exam_data.spelling_counts)
+    exam = Exam(
+        title=exam_data.title,
+        duration_minutes=exam_data.duration_minutes,
+        spelling_counts=exam_data.spelling_counts,
+        notes=exam_data.notes.strip(),
+    )
     for question in exam_data.questions:
         if question.rubric_items:
             check_scheme(question.rubric_items, question.total_marks)
@@ -167,6 +184,16 @@ def change_spelling(change: SpellingUpdate, exam: Exam = Depends(teacher_exam), 
     if has_started(db, exam):
         raise HTTPException(status_code=409, detail="A student has already started, so this cannot be changed.")
     exam.spelling_counts = change.spelling_counts
+    db.commit()
+    return exam_response(db, exam)
+
+
+@router.put("/exam/{link_uuid}/notes", response_model=ExamResponse)
+def change_notes(change: NotesUpdate, exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
+    """The teacher writes or changes the notes for the AI. They are locked after the first answer is graded."""
+    if has_grades(db, exam):
+        raise HTTPException(status_code=409, detail="Answers in this exam are already graded, so the notes cannot be changed.")
+    exam.notes = change.notes.strip()
     db.commit()
     return exam_response(db, exam)
 
