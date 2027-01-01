@@ -27,7 +27,10 @@ export function HomePage({ onDemo }) {
         </div>
         <SampleAnswer />
       </div>
-      <p className="border-t border-line pt-5 text-sm text-muted">EvalAI is a student project. AI can make mistakes, so a teacher should check the marks.</p>
+      <footer className="flex flex-wrap items-center justify-between gap-x-8 gap-y-1 border-t border-line pt-4 text-sm text-muted">
+        <p>EvalAI is a student project. AI can make mistakes, so a teacher should check the marks.</p>
+        <ButtonLink look="link" href="https://github.com/ABHINAV0459/evalai">View the code on GitHub</ButtonLink>
+      </footer>
     </Page>
   );
 }
