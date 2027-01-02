@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Page } from './components/Page';
 import { ButtonLink, Notice } from './components/ui';
 import { loadSaved, saveInBrowser } from './lib/storage';
+import { mayLeavePage } from './lib/useClassGrading';
 import { CreateExamPage } from './pages/CreateExamPage';
 import { ExamPage } from './pages/ExamPage';
 import { HomePage } from './pages/HomePage';
@@ -30,7 +31,11 @@ export default function App() {
   const [notSaved, setNotSaved] = useState(false);
 
   useEffect(() => {
-    const handleAddressChange = () => {
+    const handleAddressChange = (event) => {
+      if (!mayLeavePage()) {
+        window.history.replaceState(null, '', event.oldURL); // stay here, and put the old address back
+        return;
+      }
       setAddress(readAddress());
       window.scrollTo(0, 0);
     };

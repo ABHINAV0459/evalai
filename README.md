@@ -17,6 +17,7 @@ EvalAI grades written exam answers with AI, using the teacher's own marking sche
 - Write an exam and its marking scheme, or let AI draft the scheme and edit it.
 - Make spelling count, or give the AI extra rules in your own words.
 - Share one link with all students.
+- Grade the whole class with one button, or one student at a time.
 - See every answer with its marks and the reason for each mark.
 - Change any mark, or correct what AI read from a photo and grade it again. AI's original mark stays visible.
 
@@ -122,6 +123,7 @@ A few decisions behind it:
 - **Students never receive the marking scheme.** The server sends them a separate, smaller version of each question.
 - **Results stay private.** Each exam has a secret key that only the teacher's browser has.
 - **One AI request grades all answers of a student**, because the free plan allows only a few requests a minute. If one free AI model is busy, the next one takes over.
+- **A whole class is graded one student after another**, never two at the same time and never two students in one AI request. If no AI model is free, the page waits a minute and tries that student once more. If an answer fails, it goes on with the next student. At the end it says how many students were graded, who was not, and why. The teacher can stop it and continue later.
 - **The demo works without AI.** Its results were graded earlier and are stored in the project, so it still works when the free limit is reached.
 
 ## Run it on your computer
@@ -183,11 +185,12 @@ The other lists are `honest`, `spelling` and `notes`.
 - If a note cuts marks for something that the marking scheme already has a point for, an answer can lose marks for it twice. Only for units does the server prevent this.
 - There are no accounts. An exam can only be managed in the browser that created it.
 - A student can join again under the same name and gets a new timer. The teacher sees every attempt.
-- One visitor can use AI 20 times a day, so one person cannot use up Google's free plan. At that limit, or at Google's own, grading stops with a clear message, and the teacher can still set marks.
+- From one internet connection, AI can be used 50 times a day, so one visitor cannot use up Google's free plan. Grading one student counts once, so a class of 40 can be graded in one day. At that limit, or at Google's own, grading stops with a clear message, and the teacher can still set marks.
+- While a whole class is graded, the teacher's page must stay open. If it is closed, finished marks stay, and the button continues with the rest.
 - From one internet connection, 100 students can join and submit per day. That is enough for a class on one Wi-Fi. A demo exam takes up to 10 students.
 - On the free plan, Google [may use what is sent to it](https://aistudio.google.com/docs/pricing) to improve its products. Do not enter personal details.
 - EvalAI blocks pasting into answers, but it cannot stop cheating on a second device.
 
 ## How it was made
 
-I am a computer science student. I designed EvalAI and built it with AI coding tools. I chose the problem, the grading rules and the safety limits, and I directed the testing, including more than 100 attempts to cheat the AI.
+I am a computer science student. I chose the problem, wrote the first list of what the app must do, and set the limits. Spelling counts, Notes for the AI and the button that grades a whole class were my ideas. AI tools wrote the code: one AI built EvalAI, a second one attacked the live site with more than 100 tricks, and a third one reviewed the code. I directed them and decided what to build.

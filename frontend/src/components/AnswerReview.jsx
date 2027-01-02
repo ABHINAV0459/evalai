@@ -2,18 +2,20 @@ import { useEffect, useState } from 'react';
 import { callApi } from '../lib/api';
 import { photoFromServer } from '../lib/photo';
 import { useAction } from '../lib/useAction';
+import { gradeAlone } from '../lib/useClassGrading';
 import { ZoomPhoto } from './PhotoPicker';
 import { QuestionText } from './QuestionText';
 import { Button, Field, Loading, Notice } from './ui';
 
-/* One answer as the teacher sees it: the question, the answer, and the marks with the AI's reasoning. */
-export function AnswerReview({ number, question, answer, teacherKey, problem, disabled, onChange }) {
+/* One answer as the teacher sees it: the question, the answer, and the marks with the AI's reasoning.
+   aiIsOff: AI is grading the whole class, so only marks can be set here. */
+export function AnswerReview({ number, question, answer, teacherKey, problem, disabled, aiIsOff, onChange }) {
   const [form, setForm] = useState(''); // which form is open: 'mark', 'text' or ''
   const { busy, error, run } = useAction();
   const locked = disabled || busy !== '';
 
   const save = (path, body) => callApi(`/submission/${answer.id}/${path}`, { method: 'PUT', teacherKey, body });
-  const grade = async () => onChange(await callApi(`/evaluate/${answer.id}`, { method: 'POST', teacherKey }));
+  const grade = async () => onChange(await gradeAlone(() => callApi(`/evaluate/${answer.id}`, { method: 'POST', teacherKey })));
   const setMark = (marks) => run('mark', async () => {
     onChange(await save('marks', { marks }));
     setForm('');
@@ -46,9 +48,9 @@ export function AnswerReview({ number, question, answer, teacherKey, problem, di
               <AnswerPhoto answerId={answer.id} teacherKey={teacherKey} alt={`Handwritten answer ${number}`} />
             </div>
             {form === 'text' ? (
-              <TextForm text={answer.corrected_text ?? answer.ai_read_text ?? ''} onSave={correctText} onCancel={() => setForm('')} disabled={locked} />
+              <TextForm text={answer.corrected_text ?? answer.ai_read_text ?? ''} onSave={correctText} onCancel={() => setForm('')} disabled={locked || aiIsOff} />
             ) : (
-              <PhotoText answer={answer} onCorrect={() => setForm('text')} disabled={locked} />
+              <PhotoText answer={answer} onCorrect={() => setForm('text')} disabled={locked || aiIsOff} />
             )}
           </div>
         )}
@@ -79,7 +81,7 @@ export function AnswerReview({ number, question, answer, teacherKey, problem, di
             {form !== 'mark' && openMarkForm}
           </div>
           {form === 'mark' && <MarkForm answer={answer} most={question.total_marks} onSave={setMark} onCancel={() => setForm('')} disabled={locked} />}
-          {answer.can_grade && <Button look="secondary" className="mt-3" onClick={() => run('grade', grade)} disabled={locked}>Grade with AI</Button>}
+          {answer.can_grade && <Button look="secondary" className="mt-3" onClick={() => run('grade', grade)} disabled={locked || aiIsOff}>Grade with AI</Button>}
           <ul className="divide-y divide-line">
             {answer.breakdown.map((point, index) => (
               <MarkLine key={index} title={point.criteria} marks={`${point.marks_awarded} / ${point.max_marks || question.total_marks}`} reason={point.reasoning}>

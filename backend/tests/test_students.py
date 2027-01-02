@@ -99,18 +99,18 @@ def test_deeply_nested_data_gets_a_short_answer_and_does_not_crash_the_server(cl
     assert "nested too deeply" in reply.text and len(reply.text) < 300
 
 
-def test_a_visitor_can_use_the_ai_20_times_a_day(school, client):
+def test_a_visitor_can_use_the_ai_50_times_a_day(school, client):
     address, teacher = school.create()
     school.hand_in(school.start(address), ["60 km/h"])
     grade = f"/api/evaluate/batch/{client.get(f'{address}/results', headers=teacher).json()[0]['session_id']}"
     online = {**teacher, "X-Forwarded-For": "203.0.113.1"}  # on your own laptop, there is no such header and no limit
-    assert {client.post(grade, headers=online).status_code for _ in range(20)} == {200}
+    assert {client.post(grade, headers=online).status_code for _ in range(50)} == {200}
     assert client.post(grade, headers=online).status_code == 429
     assert client.post(grade, headers={**online, "X-Forwarded-For": "203.0.113.2"}).status_code == 200
 
 
 @pytest.mark.parametrize("number, route", enumerate(["/api/evaluate/{answer}", "/api/evaluate/batch/{student}", "{exam}/draft-schemes"]))
-def test_only_the_teacher_can_use_up_the_20_times(school, client, number, route):
+def test_only_the_teacher_can_use_up_the_50_times(school, client, number, route):
     """A student in the same Wi-Fi counts as the same visitor. So a wrong key or a wrong address must not count."""
     address, teacher = school.create()
     school.hand_in(school.start(address), ["60 km/h"])
@@ -119,8 +119,8 @@ def test_only_the_teacher_can_use_up_the_20_times(school, client, number, route)
     online = {"X-Forwarded-For": f"203.0.113.{10 + number}"}
     for wrong in ["999999", "no-number"]:
         unknown = route.format(answer=wrong, student=wrong, exam=f"/api/exam/{wrong}")
-        assert {client.post(unknown, headers={**online, **teacher}).status_code for _ in range(20)} <= {404, 422}
-    assert {client.post(right, headers={**online, "X-Teacher-Key": "wrong"}).status_code for _ in range(20)} == {403}
+        assert {client.post(unknown, headers={**online, **teacher}).status_code for _ in range(50)} <= {404, 422}
+    assert {client.post(right, headers={**online, "X-Teacher-Key": "wrong"}).status_code for _ in range(50)} == {403}
     assert client.post(right, headers={**online, **teacher}).status_code == 200
 
 

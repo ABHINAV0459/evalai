@@ -83,7 +83,7 @@ export function Switch({ label, hint, onChange, ...props }) {
 export function Loading({ children = 'Loading…' }) {
   return (
     <p role="status" className="flex items-center gap-3 text-muted">
-      <span className="size-5 animate-spin rounded-full border-2 border-line-strong border-t-brand" aria-hidden="true" />
+      <span className="size-5 shrink-0 animate-spin rounded-full border-2 border-line-strong border-t-brand" aria-hidden="true" />
       {children}
     </p>
   );

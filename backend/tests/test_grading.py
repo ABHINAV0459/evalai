@@ -1,5 +1,8 @@
 """From an answer to a mark."""
 
+import re
+from pathlib import Path
+
 import pytest
 
 from ai_evaluator import MODELS
@@ -57,6 +60,16 @@ def test_if_all_models_are_at_their_limit_there_is_a_clear_message_and_no_mark(s
     [problem] = school.press_grade(address, teacher)
     assert "limit" in problem["error"]
     assert school.results(address, teacher)[0]["marks"] is None
+
+
+def test_the_website_knows_the_sentences_that_are_about_the_whole_class():
+    """While a whole class is graded, the website waits or stops if it reads one of these sentences. So they must be the same on both sides."""
+    project = Path(__file__).parents[2]
+    website = (project / "frontend/src/lib/useClassGrading.js").read_text(encoding="utf-8")
+    server = (project / "backend/ai_evaluator.py").read_text(encoding="utf-8")
+    sentences = re.findall(r'^  "(.+)",$', website, re.MULTILINE)
+    assert len(sentences) == 6
+    assert [sentence for sentence in sentences if f'AIError("{sentence}")' not in server] == []
 
 
 def test_a_photo_is_read_first_and_then_only_its_text_is_graded(school, ai):

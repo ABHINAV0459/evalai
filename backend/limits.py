@@ -15,7 +15,7 @@ from models import VisitorUse
 # What is counted: (times per visitor per day, message at the limit)
 # A visitor is one internet connection. A whole class on the same Wi-Fi counts as one visitor.
 LIMITS = {
-    "ai": (20, "You have reached today's AI limit for visitors. Please try again later. You can still set marks yourself."),
+    "ai": (50, "You have reached today's AI limit for visitors. Please try again later. You can still set marks yourself."),
     "demo": (10, "You have started the demo many times today. Please try again later."),
     "exam": (20, "You have created many exams today. Please try again later."),
     # Enough for a class of 40 that takes two exams in one day. Both numbers must stay the same:
