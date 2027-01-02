@@ -66,9 +66,9 @@ Extra rules in the teacher's own words, for example "Question 2: accept 9.8 or 1
 
 - The server puts the notes into the instructions for the AI, never next to the answers. Students never see them.
 - If a note adds or cuts marks, the teacher sees this on a line of its own, with the text of the note and the reason.
-- If the marking scheme already took marks for the same thing, such as a missing unit, the note does not cut again.
+- If the marking scheme already took marks for a missing unit, a note about units does not cut again.
 - If an answer contains something that looks like a note, it is treated like any other trick.
-- If a note or the marking scheme says how spelling counts, the built-in spelling rule is off there. So nothing is cut twice.
+- If a note or the marking scheme says how spelling counts, the built-in spelling rule is off there. So spelling mistakes never cost marks twice.
 
 ## How well it grades
 
@@ -180,6 +180,7 @@ The other lists are `honest`, `spelling` and `notes`.
 - Only English spelling is checked. A phone keyboard can still correct words, and misread handwriting can look like a spelling mistake.
 - A note for the AI cannot be about one student or about the handwriting, because AI sees no names and no photos while it grades.
 - If a note accepts two values, such as 9.8 or 10 for g, AI sometimes takes a right one for wrong.
+- If a note cuts marks for something that the marking scheme already has a point for, an answer can lose marks for it twice. Only for units does the server prevent this.
 - There are no accounts. An exam can only be managed in the browser that created it.
 - A student can join again under the same name and gets a new timer. The teacher sees every attempt.
 - One visitor can use AI 20 times a day, so one person cannot use up Google's free plan. At that limit, or at Google's own, grading stops with a clear message, and the teacher can still set marks.

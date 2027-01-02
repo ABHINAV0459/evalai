@@ -8,9 +8,8 @@ from conftest import photo
 NOTES = "Cut 1 mark if the unit is missing\n\nAdd 1 mark for two ways to solve it"
 
 
-def note_change(note_number, marks, same_as_point=0):
-    change = {"note_number": note_number, "reason": "The unit is missing.", "same_as_point": same_as_point, "marks": marks}
-    return lambda answer, reply: reply.update(changes=[change])
+def note_change(note_number, marks):
+    return lambda answer, reply: reply.update(changes=[{"note_number": note_number, "reason": "The unit is missing.", "marks": marks}])
 
 
 def test_without_notes_the_ai_gets_the_same_request_as_before(school, ai):
@@ -37,20 +36,20 @@ def test_a_note_changes_the_marks_but_never_below_0_or_above_the_maximum(school,
     assert answer["changes"] == [{"note_number": 1, "note": "Cut 1 mark if the unit is missing", "reason": "The unit is missing.", "marks": marks}]
 
 
-@pytest.mark.parametrize("marks, same_as_point, lost, final", [
-    (-1, 2, 2, 3),  # point 2 is about the unit and lost its 2 marks: the note does not cut again
-    (-1, 2, 0, 4),  # point 2 got its full marks: the note cuts
-    (-1, 1, 2, 2),  # point 2 lost marks for something else: the note cuts
-    (-1, 0, 2, 2),
-    (1, 2, 1, 5),  # extra marks always count
+@pytest.mark.parametrize("note_number, lost, reasoning, final", [
+    (1, 2, "The unit is missing.", 3),  # the point already lost its 2 marks for the unit: the note does not cut again
+    (1, 0, "The unit is missing, but note 1 says what that costs.", 4),  # the point got its full marks: the note cuts
+    (1, 2, "60 is wrong.", 2),  # the point lost its marks for something else: the note cuts
+    (2, 2, "The unit is missing.", 2),  # the note is about something else: it cuts
 ])
-def test_a_note_never_cuts_again_if_a_point_already_lost_marks_for_the_same_thing(school, ai, marks, same_as_point, lost, final):
+def test_a_missing_unit_never_costs_marks_twice(school, ai, note_number, lost, reasoning, final):
     def change(answer, reply):
-        note_change(1, marks, same_as_point)(answer, reply)
+        note_change(note_number, -1)(answer, reply)
         reply["points"][1]["marks_awarded"] -= lost
+        reply["points"][1]["reasoning"] = reasoning
 
     ai.change = change
-    [answer] = school.grade("60", notes=NOTES)
+    [answer] = school.grade("60", notes="Cut 1 mark if the unit is missing\nCut 1 mark if there is no diagram")
     assert answer["marks"] == final
 
 
