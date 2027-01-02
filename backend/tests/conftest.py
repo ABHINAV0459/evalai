@@ -60,10 +60,12 @@ class PretendAI:
         if self.status(model) != 200:
             return httpx.Response(self.status(model), json={"error": {}})
 
-        [kind] = request["generationConfig"]["responseSchema"]["properties"]
+        [(kind, asked_for)] = request["generationConfig"]["responseSchema"]["properties"].items()
         answers = [json.loads(part["text"]) for part in parts if part.get("text", "").startswith("{")]
         self.requests.append(Request(kind, request["system_instruction"]["parts"][0]["text"], answers))
         replies = [self.reply(kind, n, each) for n, each in enumerate(answers or photos or parts, start=1)]
+        # Like the real AI, it sends only what the server asked for.
+        replies = [{field: reply[field] for field in asked_for["items"]["properties"]} for reply in replies]
         for answer, reply in zip(answers, replies):
             self.change(answer, reply)
         text = json.dumps({kind: replies})
@@ -81,7 +83,8 @@ class PretendAI:
             {"point_number": point["point_number"], "reasoning": "Correct.", "unclear": False, "marks_awarded": point["max_marks"]}
             for point in sent["marking_scheme"]
         ]
-        return {"answer_id": sent["answer_id"], "message": "none", "points": points, "changes": []}
+        sentences = [{"sentence": sent["typed_answer"] or sent["answer_from_photo"], "about": "the speed"}]
+        return {"answer_id": sent["answer_id"], "message": "none", "sentences": sentences, "points": points, "changes": []}
 
 
 def photo(name: str = "photo", typed: str = "") -> dict:

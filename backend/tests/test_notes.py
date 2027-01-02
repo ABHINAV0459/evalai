@@ -2,7 +2,7 @@
 
 import pytest
 
-from ai_evaluator import GRADING_INSTRUCTIONS
+from ai_evaluator import NOTES_INSTRUCTIONS
 from conftest import photo
 
 NOTES = "Cut 1 mark if the unit is missing\n\nAdd 1 mark for two ways to solve it"
@@ -12,17 +12,28 @@ def note_change(note_number, marks):
     return lambda answer, reply: reply.update(changes=[{"note_number": note_number, "reason": "The unit is missing.", "marks": marks}])
 
 
-def test_without_notes_the_ai_gets_the_same_request_as_before(school, ai):
+def test_without_notes_the_ai_hears_nothing_about_notes(school, ai):
     school.grade("60 km/h")
     [request] = ai.requests
-    assert request.instructions == GRADING_INSTRUCTIONS
+    assert NOTES_INSTRUCTIONS not in request.instructions
     assert "question_number" not in request.answers[0]
+
+
+@pytest.mark.parametrize("notes", ["", NOTES])
+def test_the_ai_copies_the_answer_first_but_not_in_an_exam_with_notes(school, ai, notes):
+    fields = []
+    ai.change = lambda answer, reply: fields.extend(reply)
+    [answer] = school.grade("60 km/h", notes=notes)
+    [request] = ai.requests
+    assert ("sentences" in fields) == ("copy the answer into sentences" in request.instructions) == (notes == "")
+    assert ("Right words about the wrong thing" in request.instructions) == (notes == "")
+    assert "<<" not in request.instructions and ">>" not in request.instructions
+    assert (answer["marks"], answer["review_reason"]) == (5, None)
 
 
 def test_notes_are_numbered_and_stand_in_the_instructions_only(school, ai):
     school.grade("60 km/h", notes=NOTES)
     [request] = ai.requests
-    assert request.instructions.startswith(GRADING_INSTRUCTIONS)
     assert request.instructions.endswith("Note 1: Cut 1 mark if the unit is missing\nNote 2: Add 1 mark for two ways to solve it")
     assert "unit" not in str(request.answers)
     assert request.answers[0]["question_number"] == 1

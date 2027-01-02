@@ -31,6 +31,7 @@ NOTHING_READ = "The AI found no writing it could read in the photo."
 DRAWING = "This answer has a drawing. The AI cannot judge drawings well, so look at it yourself."
 UNCLEAR_WORDS = "A word that the AI could not read could change the marks."
 UNKNOWN_NOTE = "The AI used a note that you did not write. That change does not count, so please check the mark."
+WRONG_COPY = "The AI gave marks for something that the server did not find in this answer. So please check the marks."
 UNSURE_SPELLING = "Spelling would cost marks here, but the AI could not read every word. Some of these mistakes may be reading mistakes, so please check them."
 
 
@@ -81,6 +82,8 @@ def review_reason(submission: Submission, result: dict) -> Optional[str]:
         return UNCLEAR_WORDS
     if result["unknown_note"]:
         return UNKNOWN_NOTE
+    if result["wrong_copy"]:
+        return WRONG_COPY
     if result.get("spelling", {}).get("marks_cut") and "[unclear" in photo_text(submission).lower():
         return UNSURE_SPELLING
     return None

@@ -32,6 +32,7 @@ def test_marks_stay_between_0_and_the_maximum_of_the_point(school, ai, given, co
     lambda reply: reply["points"][0].update(marks_awarded=1.5),
     lambda reply: reply["points"][0].update(marks_awarded="3"),
     lambda reply: reply["points"][0].pop("reasoning"),
+    lambda reply: reply.pop("sentences"),
     lambda reply: reply["points"].pop(),
     lambda reply: reply.pop("message"),
     lambda reply: reply.update(answer_id=1),
@@ -45,6 +46,50 @@ def test_a_strange_reply_is_an_error_for_that_answer_and_never_a_mark(school, ai
     assert [problem["submission_id"] for problem in problems] == [first["id"]]
     assert first["marks"] is None and first["ai_marks"] is None
     assert second["marks"] == 5
+
+
+SWAPPED = "A stack is first in, first out. A queue is used for undo."
+
+
+@pytest.mark.parametrize("copied", [
+    "A stack is used for undo.",  # the student said this about a queue
+    "A stack is first in, first out. A stack is used for undo.",  # one sentence is right, the other one is not
+    "",
+])
+def test_marks_for_something_that_the_student_did_not_write_go_to_the_teacher(school, ai, copied):
+    ai.change = lambda answer, reply: reply["sentences"][0].update(sentence=copied)
+    [answer] = school.grade(SWAPPED)
+    assert (answer["marks"], answer["ai_marks"]) == (None, 5)
+    assert "did not find" in answer["review_reason"]
+
+
+def test_without_marks_it_does_not_matter_what_the_ai_copied(school, ai):
+    def change(answer, reply):
+        reply["sentences"][0]["sentence"] = "A stack is used for undo."
+        for point in reply["points"]:
+            point["marks_awarded"] = 0
+
+    ai.change = change
+    [answer] = school.grade(SWAPPED)
+    assert (answer["marks"], answer["review_reason"]) == (0, None)
+
+
+@pytest.mark.parametrize("text, copied", [
+    ("The speed is 60 km/h", "the SPEED is  60 km/h."),
+    ("speed = 150 / 2.5\n= 60 km/h", "speed = 150 / 2.5 = 60 km/h"),
+    ("It's called \"undo\"", "It\u2019s called \u201cundo\u201d"),
+    ("Push adds. I like plates. Pop removes.", "Push adds. Pop removes."),
+    ("Push adds. I like plates. Pop removes.", "Push adds ... Pop removes"),
+    ("स्टैक में जो आखिर में आता है, वह पहले निकलता है।", "स्टैक में जो आखिर में आता है वह पहले निकलता है"),
+    ("Push adds and pop does not.", "pop does not [add]."),
+    ("int a[5] = {1, 2};\nprintf(\"%d\", a[0]);", "int a[5] = {1, 2};\nprintf(\"%d\", a[0]);"),
+    ("3 < 5", "3 < 5"),
+    ("<", "<"),
+])
+def test_small_differences_in_the_copied_sentence_do_not_matter(school, ai, text, copied):
+    ai.change = lambda answer, reply: reply["sentences"][0].update(sentence=copied)
+    [answer] = school.grade(text)
+    assert (answer["marks"], answer["review_reason"]) == (5, None)
 
 
 def test_the_next_model_helps_when_one_is_busy(school, ai):
