@@ -176,6 +176,7 @@ The other lists are `honest`, `spelling` and `notes`.
 - AI makes mistakes. A teacher should check the marks before they count.
 - Only English spelling is checked. A phone keyboard can still correct words, and misread handwriting can look like a spelling mistake.
 - A note for the AI cannot be about one student or about the handwriting, because AI sees no names and no photos while it grades.
+- If a note accepts two values, such as 9.8 or 10 for g, AI sometimes takes a right one for wrong.
 - There are no accounts. An exam can only be managed in the browser that created it.
 - A student can join again under the same name and gets a new timer. The teacher sees every attempt.
 - One visitor can use AI 20 times a day, so one person cannot use up Google's free plan. At that limit, or at Google's own, grading stops with a clear message, and the teacher can still set marks.
