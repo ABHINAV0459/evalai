@@ -38,12 +38,19 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleAddressChange);
   }, []);
 
+  /* All exams of this browser. What could not be saved is only in this tab, and other tabs may have saved new ones.
+     An old demo that another tab has replaced stays away. */
+  const allExams = () => {
+    const saved = loadSaved('evalai_my_exams', []);
+    const onlyHere = myExams.filter((exam) => (notSaved || !exam.is_demo) && !saved.some((other) => other.link_uuid === exam.link_uuid));
+    return [...onlyHere, ...saved];
+  };
   const saveExams = (exams) => {
     setNotSaved(!saveInBrowser('evalai_my_exams', exams));
     setMyExams(exams);
   };
   const addExam = ({ title, link_uuid, teacher_key }) => {
-    saveExams([{ title, link_uuid, teacher_key }, ...loadSaved('evalai_my_exams', [])]);
+    saveExams([{ title, link_uuid, teacher_key }, ...allExams()]);
   };
   const openExam = ({ link_uuid }, draftError) => {
     setDraftErrors((all) => ({ ...all, [link_uuid]: draftError }));
@@ -52,7 +59,7 @@ export default function App() {
 
   /* Each click on "Try the demo" starts with a fresh demo exam. The old one leaves the list. */
   const addDemo = ({ title, link_uuid, teacher_key }) => {
-    const others = loadSaved('evalai_my_exams', []).filter((exam) => !exam.is_demo);
+    const others = allExams().filter((exam) => !exam.is_demo);
     saveExams([{ title, link_uuid, teacher_key, is_demo: true }, ...others]);
     window.location.hash = `/teacher/${link_uuid}/results`;
   };

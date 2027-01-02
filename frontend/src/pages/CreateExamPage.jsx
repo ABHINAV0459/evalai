@@ -6,7 +6,7 @@ import { SchemeEditor } from '../components/SchemeEditor';
 import { Button, Field, Loading, Notice, Sheet } from '../components/ui';
 import { callApi } from '../lib/api';
 import { blankExam, isDraftKey, isDraftSaved, loadDraft, newQuestion, removeDraft, saveDraft } from '../lib/draft';
-import { photoForServer } from '../lib/photo';
+import { photoLimit, photosForServer } from '../lib/photo';
 import { isBlankScheme, schemeForServer, schemeProblem } from '../lib/scheme';
 import { useAction } from '../lib/useAction';
 import { useOtherTabs } from '../lib/useOtherTabs';
@@ -72,20 +72,21 @@ export function CreateExamPage({ onSaved, onReady }) {
     if (found) return;
 
     run('create', async () => {
+      const texts = {
+        title: title.trim(),
+        duration_minutes: Number(minutes),
+        spelling_counts: spellingCounts,
+        notes,
+        questions: questions.map((question) => ({
+          question_text: question.text.trim(),
+          total_marks: Number(question.marks),
+          rubric_items: schemeForServer(question.scheme),
+        })),
+      };
+      const photos = await photosForServer(questions.map((question) => question.photo), texts);
       const created = await callApi('/exam/create', {
         method: 'POST',
-        body: {
-          title: title.trim(),
-          duration_minutes: Number(minutes),
-          spelling_counts: spellingCounts,
-          notes,
-          questions: questions.map((question) => ({
-            question_text: question.text.trim(),
-            question_image_b64: photoForServer(question.photo),
-            total_marks: Number(question.marks),
-            rubric_items: schemeForServer(question.scheme),
-          })),
-        },
+        body: { ...texts, questions: texts.questions.map((question, index) => ({ ...question, question_image_b64: photos[index] })) },
       });
       removeDraft();
       onSaved(created);
@@ -127,6 +128,7 @@ export function CreateExamPage({ onSaved, onReady }) {
             <PhotoPicker
               photo={question.photo}
               onChange={(photo) => changeQuestion(question.key, { photo })}
+              limit={photoLimit(questions.length)}
               label="Add a photo (optional)"
               hint="A diagram, or a photo of a whole question paper"
               alt={`Photo for question ${index + 1}`}

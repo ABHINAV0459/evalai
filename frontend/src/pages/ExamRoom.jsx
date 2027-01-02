@@ -4,7 +4,7 @@ import { PhotoPicker } from '../components/PhotoPicker';
 import { QuestionText } from '../components/QuestionText';
 import { Button, Field, Notice, Sheet } from '../components/ui';
 import { callApi } from '../lib/api';
-import { photoForServer, photoLimit } from '../lib/photo';
+import { photoLimit, photosForServer } from '../lib/photo';
 import { loadSaved, removeSaved, saveInBrowser } from '../lib/storage';
 import { useAction } from '../lib/useAction';
 import { useOtherTabs } from '../lib/useOtherTabs';
@@ -79,13 +79,12 @@ export function ExamRoom({ session, onSubmitted }) {
   const submit = () => run('submit', async () => {
     const newest = newestAnswers(answers);
     setAnswers(newest);
+    const texts = questions.map(({ id }) => ({ question_id: id, student_answer: newest[id].text }));
+    const photos = await photosForServer(questions.map(({ id }) => newest[id].photo), texts);
     try {
       const result = await callApi('/student/submit', {
         method: 'POST',
-        body: {
-          session_token: token,
-          answers: questions.map(({ id }) => ({ question_id: id, student_answer: newest[id].text, answer_image_b64: photoForServer(newest[id].photo) })),
-        },
+        body: { session_token: token, answers: texts.map((answer, index) => ({ ...answer, answer_image_b64: photos[index] })) },
       });
       finish(result);
       saveInBrowser(handedInKey, result); // tells other tabs that the exam is over
@@ -173,6 +172,7 @@ export function ExamRoom({ session, onSubmitted }) {
 function AnswerBox({ answer, onChange, photoLimit: limit, spellingCounts }) {
   const [pasteBlocked, setPasteBlocked] = useState(false);
   const block = (e) => e.preventDefault();
+  const blockPaste = (e) => { block(e); setPasteBlocked(true); };
 
   return (
     <div className="space-y-4">
@@ -185,7 +185,8 @@ function AnswerBox({ answer, onChange, photoLimit: limit, spellingCounts }) {
           rows={8}
           value={answer.text}
           onChange={(e) => { onChange('text', e.target.value); setPasteBlocked(false); }}
-          onPaste={(e) => { block(e); setPasteBlocked(true); }}
+          onPaste={blockPaste}
+          onDrop={blockPaste}
           onCopy={block}
           onCut={block}
           onContextMenu={block}

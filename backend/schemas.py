@@ -232,6 +232,7 @@ class AnswerResult(BaseModel):
     ai_read_text: Optional[str]
     corrected_text: Optional[str]
     review_reason: Optional[str]
+    can_grade: bool  # there is no mark yet, and there is something that the AI can grade
     marks: Optional[int]  # the mark that counts
     teacher_marks: Optional[int]
     ai_marks: Optional[int]

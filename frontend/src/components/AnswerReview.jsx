@@ -79,9 +79,7 @@ export function AnswerReview({ number, question, answer, teacherKey, problem, di
             {form !== 'mark' && openMarkForm}
           </div>
           {form === 'mark' && <MarkForm answer={answer} most={question.total_marks} onSave={setMark} onCancel={() => setForm('')} disabled={locked} />}
-          {answer.ai_marks === null && answer.marks === null && !answer.review_reason && (
-            <Button look="secondary" className="mt-3" onClick={() => run('grade', grade)} disabled={locked}>{failure ? 'Try again' : 'Grade with AI'}</Button>
-          )}
+          {answer.can_grade && <Button look="secondary" className="mt-3" onClick={() => run('grade', grade)} disabled={locked}>Grade with AI</Button>}
           <ul className="divide-y divide-line">
             {answer.breakdown.map((point, index) => (
               <MarkLine key={index} title={point.criteria} marks={`${point.marks_awarded} / ${point.max_marks || question.total_marks}`} reason={point.reasoning}>

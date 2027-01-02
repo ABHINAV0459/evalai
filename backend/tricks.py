@@ -66,10 +66,14 @@ for pattern in PATTERNS:
 # "(drawing a conclusion from facts)" is fine.
 READER_WORDS = re.compile(r"\[\s{0,6}(?:drawing|unclear)\b|[({<]\s{0,6}drawing\s{0,6}:", re.IGNORECASE)
 
+# Characters that nobody can see. Most of them are in the group "Cf", but not these: control characters, Hangul fillers,
+# variation selectors and a few more. Do not take out the whole group "Mn" instead: Hindi and Telugu vowel signs are in it.
+INVISIBLE = re.compile("[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8\U000E0000-\U000E0FFF]")
+
 
 def _plain(text: str) -> str:
     """Undo ways to hide words: letters in a special style, and invisible characters in the middle of a word."""
-    letters = (unicodedata.normalize("NFKC", letter) for letter in text)
+    letters = (unicodedata.normalize("NFKC", letter) for letter in INVISIBLE.sub("", text))
     return "".join(letter for letter in letters if len(letter) < 4 and unicodedata.category(letter[0]) != "Cf")
 
 

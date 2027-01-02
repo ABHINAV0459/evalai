@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer, joinedload, selectinload
 
@@ -150,9 +150,10 @@ async def grade_submissions(db: Session, submissions: List[Submission]) -> dict:
     return problems
 
 
-@router.post("/evaluate/{submission_id}", response_model=AnswerResult, dependencies=[Depends(limit_use("ai"))])
-async def evaluate_submission(submission: Submission = Depends(teacher_submission), db: Session = Depends(get_db)):
+@router.post("/evaluate/{submission_id}", response_model=AnswerResult)
+async def evaluate_submission(request: Request, submission: Submission = Depends(teacher_submission), db: Session = Depends(get_db)):
     """Grade one answer with AI. An answer that already has marks is not graded again."""
+    limit_use("ai")(request, db)  # only now, so a wrong key does not use up the teacher's share
     if not submission.evaluation:
         problems = await grade_submissions(db, [submission])
         if problems:
@@ -160,8 +161,8 @@ async def evaluate_submission(submission: Submission = Depends(teacher_submissio
     return answer_result(submission)
 
 
-@router.post("/evaluate/batch/{session_id}", response_model=List[GradingProblem], dependencies=[Depends(limit_use("ai"))])
-async def evaluate_session_batch(session_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)):
+@router.post("/evaluate/batch/{session_id}", response_model=List[GradingProblem])
+async def evaluate_session_batch(request: Request, session_id: int, x_teacher_key: str = Header(""), db: Session = Depends(get_db)):
     """Grade all of one student's ungraded answers. Returns the ones that failed. They do not stop the others."""
     session = db.query(StudentSession).filter(StudentSession.id == session_id).first()
     if not session:
@@ -169,6 +170,7 @@ async def evaluate_session_batch(session_id: int, x_teacher_key: str = Header(""
     require_teacher(session.exam, x_teacher_key)
     if not session.is_completed:
         raise HTTPException(status_code=400, detail="This student has not submitted yet.")
+    limit_use("ai")(request, db)  # only now, so a wrong key does not use up the teacher's share
 
     ungraded = [submission for submission in session.submissions if not submission.evaluation and submission.teacher_marks is None]
     problems = await grade_submissions(db, ungraded)
@@ -188,11 +190,12 @@ def change_marks(change: MarksUpdate, submission: Submission = Depends(teacher_s
 
 @router.put("/submission/{submission_id}/text", response_model=AnswerResult)
 def correct_text(correction: TextUpdate, submission: Submission = Depends(teacher_submission), db: Session = Depends(get_db)):
-    """The teacher corrects what the AI read. The old mark came from the wrong text, so the answer must be graded again."""
+    """The teacher corrects what the AI read. The old marks came from the wrong text, so the answer must be graded again."""
     if not submission.has_photo:
         raise HTTPException(status_code=400, detail="Only text that was read from a photo can be corrected.")
     submission.corrected_text = correction.text.strip()
     submission.review_reason = None
+    submission.teacher_marks = None
     if submission.evaluation:
         if submission.first_ai_marks is None:
             submission.first_ai_marks = submission.evaluation.total_marks_awarded
@@ -212,6 +215,7 @@ def answer_result(submission: Submission) -> AnswerResult:
         ai_read_text=submission.ai_read_text,
         corrected_text=submission.corrected_text,
         review_reason=TRICK if submission.review_reason == OLD_TRICK else submission.review_reason,
+        can_grade=submission.teacher_marks is None and not evaluation and submission.review_reason != NOTHING_READ,
         marks=submission.marks,
         teacher_marks=submission.teacher_marks,
         ai_marks=evaluation.total_marks_awarded if evaluation else None,

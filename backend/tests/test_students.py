@@ -36,6 +36,17 @@ def test_an_exam_is_handed_in_only_once(school):
     assert [answer["student_answer"] for answer in school.results(address, teacher)] == ["first"]
 
 
+def test_after_handing_in_a_student_cannot_get_the_questions_again(school, client):
+    address, _ = school.create()
+    session = school.start(address)
+    page = f"/api/student/session/{session['session_token']}"
+    assert client.get(page).json()["questions"] == session["questions"]  # a refresh during the exam
+    school.hand_in(session, ["60 km/h"])
+    after = client.get(page).json()
+    assert after["questions"] == []
+    assert (after["is_completed"], after["student_name"], after["exam_title"]) == (True, "Asha", "Test")  # what the page "submitted" needs
+
+
 def test_late_answers_are_kept_and_marked_as_late(school):
     address, teacher = school.create()
     session = school.start(address)
@@ -96,6 +107,21 @@ def test_a_visitor_can_use_the_ai_20_times_a_day(school, client):
     assert {client.post(grade, headers=online).status_code for _ in range(20)} == {200}
     assert client.post(grade, headers=online).status_code == 429
     assert client.post(grade, headers={**online, "X-Forwarded-For": "203.0.113.2"}).status_code == 200
+
+
+@pytest.mark.parametrize("number, route", enumerate(["/api/evaluate/{answer}", "/api/evaluate/batch/{student}", "{exam}/draft-schemes"]))
+def test_only_the_teacher_can_use_up_the_20_times(school, client, number, route):
+    """A student in the same Wi-Fi counts as the same visitor. So a wrong key or a wrong address must not count."""
+    address, teacher = school.create()
+    school.hand_in(school.start(address), ["60 km/h"])
+    student = client.get(f"{address}/results", headers=teacher).json()[0]
+    right = route.format(answer=student["submissions"][0]["id"], student=student["session_id"], exam=address)
+    online = {"X-Forwarded-For": f"203.0.113.{10 + number}"}
+    for wrong in ["999999", "no-number"]:
+        unknown = route.format(answer=wrong, student=wrong, exam=f"/api/exam/{wrong}")
+        assert {client.post(unknown, headers={**online, **teacher}).status_code for _ in range(20)} <= {404, 422}
+    assert {client.post(right, headers={**online, "X-Teacher-Key": "wrong"}).status_code for _ in range(20)} == {403}
+    assert client.post(right, headers={**online, **teacher}).status_code == 200
 
 
 def test_the_demo_shows_results_without_the_ai(client, ai):

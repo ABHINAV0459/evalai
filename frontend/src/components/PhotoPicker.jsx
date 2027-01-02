@@ -30,7 +30,9 @@ export function PhotoPicker({ photo, onChange, label, hint, alt, limit }) {
     setBusy(true);
     setProblem('');
     try {
-      onChange(await shrinkPhoto(file, limit));
+      const smaller = await shrinkPhoto(file, limit);
+      if (!smaller) throw new Error('This photo is too big to send, even after making it smaller. Please take it again, closer to the paper.');
+      onChange(smaller);
     } catch (err) {
       setProblem(err.message);
     } finally {

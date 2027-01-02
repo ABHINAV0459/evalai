@@ -6,7 +6,7 @@ Create an exam, write or draft its marking schemes, and open it to students.
 import secrets
 from typing import List
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from ai_evaluator import AIError, draft_schemes
@@ -135,9 +135,10 @@ def create_exam(exam_data: ExamCreate, db: Session = Depends(get_db)):
     return exam
 
 
-@router.post("/exam/{link_uuid}/draft-schemes", response_model=ExamResponse, dependencies=[Depends(limit_use("ai"))])
-async def draft_missing_schemes(exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
+@router.post("/exam/{link_uuid}/draft-schemes", response_model=ExamResponse)
+async def draft_missing_schemes(request: Request, exam: Exam = Depends(teacher_exam), db: Session = Depends(get_db)):
     """AI writes one marking scheme for each question that has none. The teacher can edit it afterwards."""
+    limit_use("ai")(request, db)  # only now, so a wrong key does not use up the teacher's share
     missing = [question for question in exam.questions if not question.rubric_items]
     if missing:
         questions = [

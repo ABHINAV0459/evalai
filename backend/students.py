@@ -41,7 +41,7 @@ def session_response(session: StudentSession) -> SessionResponse:
         seconds_left=int((session.ends_at - datetime.utcnow()).total_seconds()),
         is_completed=session.is_completed,
         minutes_late=minutes_late(session),
-        questions=session.exam.questions,
+        questions=[] if session.is_completed else session.exam.questions,  # after handing in, nobody needs them any more
     )
 
 
