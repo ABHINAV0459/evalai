@@ -177,7 +177,7 @@ function PhotoText({ answer, onCorrect, disabled }) {
       {text === null && <p className="text-muted">AI reads the photo when you grade this answer.</p>}
       {text === '' && <p className="text-muted">No writing.</p>}
       {text && (
-        <p className="whitespace-pre-wrap break-words border-l-4 border-line pl-4">
+        <p className="whitespace-pre-wrap wrap-anywhere border-l-4 border-line pl-4">
           {text.split('[unclear]').map((part, index) => (
             <span key={index}>{index > 0 && <mark className="rounded bg-amber-soft px-1 font-semibold text-amber-ink">[unclear]</mark>}{part}</span>
           ))}

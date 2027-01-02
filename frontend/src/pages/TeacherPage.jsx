@@ -17,7 +17,7 @@ export function TeacherPage({ exams }) {
           <ul className="divide-y divide-line rounded-lg border border-line bg-white">
             {exams.map((exam) => (
               <li key={exam.link_uuid} className="flex flex-wrap items-center justify-between gap-x-6 px-5 py-2 sm:px-7">
-                <ButtonLink look="link" href={`#/teacher/${exam.link_uuid}`} className="min-w-0 break-words text-left text-lg">{exam.title}</ButtonLink>
+                <ButtonLink look="link" href={`#/teacher/${exam.link_uuid}`} className="min-w-0 wrap-anywhere text-left text-lg">{exam.title}</ButtonLink>
                 <ButtonLink look="link" href={`#/teacher/${exam.link_uuid}/results`}>Results</ButtonLink>
               </li>
             ))}

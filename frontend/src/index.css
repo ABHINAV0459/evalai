@@ -46,10 +46,12 @@
     outline-offset: 2px;
   }
 
-  /* Text boxes grow with the text in browsers that support it */
+  /* Text boxes grow with the text in browsers that support it.
+     A very long word or link breaks inside the box, so it cannot make the page wider than the screen. */
   textarea {
     field-sizing: content;
     min-height: 6rem;
+    overflow-wrap: anywhere;
   }
 }
 

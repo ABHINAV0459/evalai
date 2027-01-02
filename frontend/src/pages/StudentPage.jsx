@@ -125,7 +125,7 @@ function SubmittedPage({ session, onAnotherStudent, resultsLink }) {
   const { handed_in_by: by, student_name: name, exam_title: exam } = session;
   return (
     <Page header={header} title={by === 'other answers' ? 'This exam was already handed in' : by === 'other tab' ? 'You submitted this exam in another tab' : 'Your answers are submitted'}>
-      <Sheet className="max-w-xl space-y-4">
+      <Sheet className="max-w-xl space-y-4 break-words">
         {!by && <p>{name}, your teacher now has your answers for “{exam}”. You can close this page.</p>}
         {by === 'other tab' && <p>{name}, your teacher now has the answers for “{exam}” that were saved when you submitted. Anything you changed here after that was not added. You can close this page.</p>}
         {by === 'other answers' && (
